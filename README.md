@@ -17,6 +17,7 @@ importing that version. Use a tag to browse or check out an earlier version.
 | Version | Git tag | Original archive | Archive Last-Modified |
 | --- | --- | --- | --- |
 | 4.05 | `v4.05` | [vc405.zip](https://vc.vvv.kyiv.ua/download/src/vc405.zip) | 2000-06-22 18:48:34 UTC |
+| 4.99.09 alpha | `v4.99.09-alpha` | [vc49909.zip](https://vc.vvv.kyiv.ua/download/src/vc49909.zip) | 2002-11-23 15:26:40 UTC |
 
 ## Preservation
 
@@ -48,4 +49,5 @@ SHA-256 checksums of the downloaded original ZIP files:
 
 ```text
 c4ede94b833ea81da24483231de157bd64b67cf1ec66a77be383490046889c3e  vc405.zip
+b70fda9f9c94a321681dc49828f99ff4abe2c2f741e85c5bffab7ab6310b9f93  vc49909.zip
 ```

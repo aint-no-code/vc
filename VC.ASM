@@ -1,3034 +1,3458 @@
-;-------------------------------------------------------
-;		   Idea :	15.05.1991
-;		  Begin :	16.05.1991
-;		Version :	16.06.2000
-;-------------------------------------------------------
-
-	JUMPS
-	.MODEL	Tiny
-	.CODE
-Zero:	.STARTUP
-	JMP	Alloc0
-
-PrgName	EQU	'Volkov Commander'
-HelpVer	EQU	'VC 4.05 Help'
-VcVers	EQU	'4.05'
-VcSuff	EQU	'freeware'
-VcApiVr	EQU	42
-
-MoDelay	EQU	40			; Mouse double click delay
-MiliSec	EQU	60			; auto CD time : sec x 0.01
-Sec	EQU	0			;                sec x 1
-LenStk	EQU	100h			; Stack size
-LenPath	EQU	68			; Length of path name
-LenColr	EQU	40			; Length of color table
-LenHist	EQU	512			; Length of hisory buffer
-LenExt	EQU	512			; Length of extension file buffer
-LenMenu	EQU	4000			; Length of menu buffer
-LenStr	EQU	64			; Length of path & file string
-LenCmd	EQU	124			; Length of command line
-LenBat	EQU	1000			; Length of full command line
-LenHelp	EQU	3000			; Maximal length of help page
-MinFls	EQU	256			; Minimum files in window
-MinTree	EQU	768			; Minimum tree size
-MinView	EQU	8000			; Minimum view buffer size
-MaxLins	EQU	50			; Maximum screen lines
-MaxProg	EQU	18			; Maximal resident quantaty
-NmbStrs	EQU	32			; Number of stars
-
-;------------------ Global structures ------------------
-TYPES	UNION
-  Byt	DB	?			; Byte definition
-  Wrd	DW	?			; Word definition
-TYPES	ENDS
-
-; Far address structure definition.
-FARAD	STRUC
-  Offs	DW	?			; Offset
-  Segm	DW	?			; Segment
-FARAD	ENDS
-
-; Long type structure definition.
-LONG	STRUC
-  Lo	DW	?			; Low word
-  Hi	DW	?			; High word
-LONG	ENDS
-
-; Coordinates structure definition.
-COORD	STRUC
-  X	DB	?			; Column
-  Y	DB	?			; Row
-COORD	ENDS
-
-; DTA structure definition.
-DTAs	STRUC
-	  DB	15h DUP(?)
-  FilAttr DB	?
-  FilTime DW	?
-  FilDate DW	?
-  FilSize DD	?
-  FilName DB	13 DUP(?)
-	  DB	?
-DTAs	ENDS
-
-; Execute program block structure definition.
-EPBs	STRUC
-  EnvSeg  DW	?			; Segment of new environment
-  CmdLine DD	?			; Pointer to command line
-  FCB1	  DD	?			; Pointer to FCB1
-  FCB2	  DD	?			; Pointer to FCB2
-EPBs	ENDS
-
-; Country information structure definition.
-CNTRY	STRUC
-  DateFmt DW	?			; Date format
-	  DB	5 DUP(?)		; Currency
-  Sep1000 DB	2 DUP(?)		; Thousand separator
-	  DB	2 DUP(?)		; Decimal separator
-  DateSep DB	2 DUP(?)		; Date separator
-  TimeSep DB	2 DUP(?)		; Time separator
-	  DB	?			; Currency format
-	  DB	?			; Number of meaning digits in currency
-  TimeFmt DB	?			; Time format
-  CaseMap DD	?			; Addres of case map
-	  DB	2 DUP(?)		; Data separator
-	  DB	8 DUP(?)		; Reserved
-CNTRY	ENDS
-
-; File entry in DskBuf.
-FILENT	STRUC
-  NameF   DB	13 DUP(?)
-  AttrF   DB	?
-  TimeF   DW	?
-  DateF   DW	?
-  SizeF   DD	?
-  NumbF   DW	?
-FILENT	ENDS
-
-; Subdirectory entry of NCD file.
-DIRENT	STRUC
-  DirName  DB   13 DUP(?)		; Subdirectory name in ASCIIZ
-  DirLevel DB	?			; Subdirectory level
-  DirShift DB	?			; 1 in next entry - there is branch
-  DirCont  DB	?			; 0 - end of branch 'À', 1 - 'Ã'
-DIRENT	ENDS
-
-; Structure of NCD file.
-DIRTREE	STRUC
-  TreHead  DB	   5 DUP(?)		; Tree file header 'PNCI',0
-  TreeLen  DW	   ?			; Number of subdirectories
-  TreSum1  DW	   ?			; Check sum of the header
-  TreList  LABEL   BYTE			; List of subdirectories
-  TreSum2  DW	   ?			; Check sum of the list
-DIRTREE	ENDS
-
-; The dialog box header structure definition.
-BOXHD	STRUC
-  pDiBox  DW	?			; Pointer to DialBox structure
-  BoxBase DW	?			; The dialog box begin-center
-  SubFunc DW	?			; Subfunction
-  bKeyBar DB	?			; KeyBar
-  bMenu   DB	0FFh			; PutMnu
-  bHelp   DB	0			; HlpPage
-  bFlags  DB	0			; Flags
-BOXHD	ENDS
-
-; The dialog box header structure definition.
-BOXMN	STRUC
-  mType	  DB	?			; Menu type
-  mUp	  DB	0			; Up link
-  mDown	  DB	0			; Down link
-  mLeft	  DB	0			; Left link
-  mRight  DB	0			; Right link
-  mBase	  DW	?			; Menu base
-  mPoint  DW	?
-  mSelTot LABEL	BYTE
-  mCtrl	  DW	?
-BOXMN	ENDS
-
-; The star structure definition.
-STAR	STRUC
-  StarClk  LABEL   BYTE			; Time counter
-  StarMod  DW	   ?			; Low byte - counter, High - explosion
-  StarPos  DW	   ?			; Coordinates of star
-STAR	ENDS
-
-;--------------------- Data segment --------------------
-MainDat	STRUC
-ColTab	DB	6*LenColr DUP(?)	; Color table (6 pallets)
-FulScr	DB	?			; Full screen
-MenuVs	DB	?			; Menu always visible
-KeyBar	DB	?			; Key bar
-Prompt	DB	?			; Path prompt
-InsDwn	DB	?			; Ins moves down
-AutoMnu	DB	?			; Auto user menus
-MiniSta	DB	?			; Mini status
-Clock	DB	?			; Clock
-AutoCD	DB	?			; Auto change dir
-AutoSav	DB	?			; Auto save setup
-ColTyp	DB	?			; Monochrome / Color / LapTop
-BlDelay	DB	?			; Screen blank delay
-LoadFl	DB	?			; Small mode
-UnSlct	DB	?			; Unselect files when group operation
-ErrSnd	DB	?			; Beep when error
-LftMous	DB	?			; Left handed mouse
-ZoomWin	DB	?			; Zomming windows
-AltBar	DB	?			; Alt alone selects menu
-EscBar	DB	?			; Esc toggles panels on/off
-ExecTyp	DB	?			; Exec command without COMMAND.COM
-AutoSiz	DB	?			; Auto calculate directory sizes
-HidDirs	DB	?			; Show hidden subdirs in tree panel
-QuitAck	DB	?			; Confirmation on Quit
-SnowMod	DB	?			; Snow mode (2=auto)
-AltView	DB	?			; Alt-F3 - external viewer
-AltEdit	DB	?			; Alt-F4 - external editor
-ClrBuf	DB	?			; Clear buffer flag
-Active	DB	?			; Active panel
-Ctrl_O	DB	?			; Visible status of unactive panel
-ChkTSR	DB	?			; TSR manager
-ChgTree	DB	?			; Auto rescan tree
-DriveB	DB	?			; Show logic drive B: in 1 floppy system
-DelayTm	DB	?, ?			; Auto change dir delay time
-StarTab	DB	5  DUP (?)		; Star table
-ResIni	DB	51 DUP (?)		; Reserved
-CmnIni	=	$			; End of main data' part saved in VC.INI
-
-LoadRes	DB	?			; Original LoadFl
-ScrMod	DB	?			; Current screen mode
-Mouse	DB	?			; 1 if Mouse was found
-BreakFl	DB	?			; Break DOS's status
-MenuFl	DB	?			; 1 to bring user menu automatically
-SelMas	DB	13 DUP(?)		; Wildcard for selection
-HstBuf	DB	LenHist DUP(?)		; History buffer
-ExtMain	DB	LenExt DUP(?)		; Buffer for the main extension file
-EPB	EPBs	?			; Execute program block
-MouseX	DW	?			; Mouse cursor X
-MouseY	DW	?			; Mouse cursor Y
-BatAdr	DW	?			; Pointer to command in buffer
-BatPoin	DW	?			; Pointer to command
-LastMnu	DW	?			; The last pull down menu item
-OvlPth	DW	?			; Pointer to file name in environment
-ComSpec	DW	?			; Pointer to COMSPEC= in environment
-CrnPath	DB	LenPath DUP(?)		; Current directory in the tree panel
-ViewFil	DB	LenStr+1 DUP(?)		; Source filename
-ToFile	DB	LenStr+1 DUP(?)		; Target filename
-FindStr	DB	LenStr+1 DUP(?)		; FileFind wildcard
-SrchStr	DB	LenStr+1 DUP(?)		; String for search
-DosChg	DB	5 DUP(?)		; Reserved for change drive or /C_ 
-DosBuf	DB	LenBat DUP(?)		; Command line
-CmnSave	=	$			; End of main data' part saved in memory
-
-DosLin	DB	?			; Line number of DOS's command line
-DosCol	DB	?			; Current column of DOS's command line
-BegCol	DB	?			; Start position of DOS's command line
-OutCol	DB	?			; Start position for output com. line
-ScrPage	DB	?			; Current screen page number
-TstEGA	DB	?			; 1 if EGA or VGA present
-Lines	DB	?			; Number of lines on screen
-Snow	DB	?			; Snow on/off
-TopView	DB	?			; TopView output
-DesqVie	DB	?			; Running under DESQVIEW
-WinLeav	DB	?			; Leave time under Windows
-CrntCol	DB	?			; Color which DOS currently uses
-Quote	DB	?			; Quote next character
-BarPrev	DB	?			; Previous Key Bar
-SftErr	DB	?			; Shift error boxes down
-BlocEr	DB	?			; Disable critical error box
-PathEr	DB	?			; Error when reading current path
-FlagCD	DB	?			; 1 when needs auto CD
-TreeTyp	DB	?
-WinMous	DB	?
-MousEnt	DB	?
-OldFlg	DB	?
-HlpPage	DB	?
-ZoomOne	DB	?
-OneFile	DB	?			; Do one file and exit
-ErrDat	DB	?
-VerDOS	DW	?
-WCBcrn	DW	?
-WCBsec	DW	?
-WCB1seg	DW	?
-WCB2seg	DW	?
-ViewSeg	DW	?
-FreMem1	DW	?
-FreMem2	DW	?
-Memorys	DW	?
-HstAdr	DW	?
-TreAdr	DW	?
-TreFrst	DW	?
-TreCrnt	DW	?
-ClstSiz	DW	?
-Total	DW	?
-FreeDsk	DW	?
-InfoLen	DW	?
-Rand1	DW	?
-Rand2	DW	?
-FncAddr	DW	?
-MousPos	DW	?
-MousTim	DD	?
-AutoTim	DD	?
-Screen	DD	?			; Address of screen
-ErrVct	DD	?			; Original vector 24h
-BrkVct	DD	?			; Original vector 1Bh
-Volume	DB	12 DUP(?)		; Volume label
-DosPth	DB	LenPath DUP(?)		; The current path
-NcPath	DB	LenPath DUP(?)		; The path from VC= variable
-TempDir	DB	LenPath DUP(?)		; The path from TEMP= variable
-Country	CNTRY	?			; Country information
-DTA	DTAs	?			; Data tramsnir area
-LowTab	DB	128 DUP(?)		; Lower case table
-TmpBuf	DB	256 DUP(?)
-TmpErr	DB	256 DUP(?)
-Stars	STAR	NmbStrs DUP(?)
-MenuBuf	DB	LenMenu DUP(?)
-InfBuf	DB	(MaxLins-13)* 38 DUP(?)
-	EVEN
-ScrBuf	DW	 MaxLins    * 80 DUP(?)
-UserScr	DW	(MaxLins-1) * 80 DUP(?)
-WinBuf	DW	(MaxLins-2) * 77 DUP(?)
-ErrBuf	DW	(MaxLins-2) * 77 DUP(?)
-ErrBuf1	DW	(MaxLins-2) * 77 DUP(?)
-HelpBuf	DB	LenHelp	DUP(?)
-TreeBuf	DB	MinTree*SIZE DirEnt+SIZE DirTree DUP(?)
-MainDat	ENDS
-
-;-------------------- WCB definition -------------------
-WCBdef	STRUC
-WinTyp	DB	?
-BrfFul	DB	?
-Visible	DB	?
-Hidden	DB	?
-MasTyp	DB	?
-SortTyp	DB	?
-Ctrl_L	DB	?
-DskMas	DB	13	DUP(?)
-WinPath	DB	LenPath	DUP(?)
-WCBini	=	$			; End of WCB part saved in VC.INI
-
-CurAdr	DW	?
-First	DW	?
-EndBuf	DW	?
-WCBsave	=	$			; End of WCB part saved in memory
-
-ExtBuf	DB	LenExt	DUP(?)
-EndFul	DW	?
-ChgFlg	DB	?
-SizDir	DB	?
-WCBsize	=	$			; End of WCB
-
-DskBuf	DB	MinFls * SIZE FilEnt DUP(?)
-WCBdef	ENDS
-
-;------------------- Begin of program ------------------
-RunPar	DW	0
-ChkFile	DW	0
-Command	DB	'COMMAND.COM', 0
-OvlPrm	DB	10, 'VVV', 0, 0, 0, 0, 0, 0, 0, 0Dh
-NoRun_S	DB	'There is not enough memory to run this command', 13,10,0
-FnFil_S	DB	13,10, "Can't find the file: ", 0
-BadFl_S	DB	13,10, "Bad or missing ", 0
-Retr_S	DB	13,10, "Press ENTER to try again or ESC to abort", 13,10,0
-Aloc_S	DB	'Program too big to fit in memory', 13,10,0
-
-;------------------- Execute commands ------------------
-LoadSiz	EQU	WORD PTR DosBuf+0
-
-Exec:	TEST	DS:ComnIni.LoadFl,7Fh
-	JZ	Exec01
-	CALL	GetStat
-	MOV	AH,49h
-	INT	21h
-	CALL	SetStat
-Exec01:	PUSH	DS
-	POP	ES
-	MOV	AX,OFFSET ComnIni.DosBuf
-	MOV	DS:ComnIni.BatAdr,AX
-Exec02:	CLD
-	MOV	DL,DS:ComnIni.BreakFl
-	MOV	AX,3301h
-	INT	21h
-	MOV	DI,DS:ComnIni.BatAdr
-	LEA	SI,[DI-4]
-	PUSH	DI
-	MOV	CX,0FFFFh
-	MOV	AL,0
-	REPNE	SCASB
-	MOV	DS:ComnIni.BatAdr,DI
-	POP	DI
-	MOV	CX,LenCmd
-	REPNE	SCASB
-	DEC	DI
-	MOV	BYTE PTR DS:[DI],0Dh
-	LEA	CX,[DI-1]
-	CMP	AL,DS:ComnIni.ExecTyp
-	JE	Exec04
-	INC	SI
-	INC	SI
-	INC	SI
-	SUB	CX,SI
-	MOV	DS:[SI],CL
-	CMP	DS:ComnIni.DosChg[1],0
-	JE	Exec03
-	MOV	DS:ComnIni.BatPoin,SI
-	MOV	SI,OFFSET ComnIni.DosChg
-	INT	2Eh
-	CLI
-	MOV	SP,CS
-	MOV	SS,SP
-	MOV	SP,OFFSET VcStack
-	STI
-	PUSH	CS
-	POP	DS
-	MOV	SI,DS:ComnIni.BatPoin
-	MOV	DS:ComnIni.DosChg[1],0
-Exec03:	INT	2Eh
-	CLI
-	MOV	SP,CS
-	MOV	SS,SP
-	MOV	SP,OFFSET VcStack
-	STI
-	CALL	SetBrk0
-	JMP	Exec07
-Exec04:	SUB	CX,SI
-	MOV	CH,'/'
-	MOV	DS:[SI],CX
-	MOV	WORD PTR DS:[SI+2],' C'
-	LEA	BX,ComnIni.EPB
-	MOV	DS:[BX].CmdLine.Offs,SI
-	MOV	DS:[BX].CmdLine.Segm,DS
-Exec05:	MOV	DI,OFFSET Command
-	MOV	DX,DS:ComnIni.ComSpec
-	OR	DX,DX
-	JE	Exec06
-	MOV	DS,DS:[2Ch]
-	MOV	AX,4B00h
-	INT	21h
-	CALL	SetBrk0
-	JNC	Exec07
-	MOV	DS,ES:[2Ch]
-	MOV	DI,ES:ComnIni.ComSpec
-	CMP	AX,3
-	JBE	Exec06
-	MOV	SI,OFFSET NoRun_S
-	PUSH	CS
-	CALL	OutStr0
-	JMP	Exec10
-Exec06:	MOV	SI,OFFSET FnFil_S
-	CALL	NotFind
-	PUSH	ES
-	POP	DS
-	JNC	Exec05
-	JMP	Exec10
-Exec07:	PUSH	ES
-	POP	DS
-	MOV	BX,DS:ComnIni.BatAdr
-	CMP	BYTE PTR DS:[BX],0
-	JE	Exec10
-	CMP	BYTE PTR DS:[BX],'@'
-	JNE	Exec08
-	INC	BX
-	MOV	DS:ComnIni.BatAdr,BX
-	JMP	Exec02
-Exec08:	MOV	DI,OFFSET IntTab
-	PUSH	DI
-	MOV	AX,0A0Dh
-	STOSW
-	MOV	AH,19h
-	INT	21h
-	MOV	DL,AL
-	INC	DX
-	ADD	AL,'A'
-	STOSB
-	CMP	DS:ComnIni.Prompt,0
-	JE	Exec09
-	MOV	AX,'\:'
-	STOSW
-	MOV	SI,DI
-	MOV	AH,47h
-	INT	21h
-	MOV	CX,0FFFFh
-	MOV	AL,0
-	REPNE	SCASB
-	DEC	DI
-Exec09:	MOV	AX,'>'
-	STOSW
-	POP	SI
-	PUSH	CS
-	CALL	OutStr
-	MOV	SI,DS:ComnIni.BatAdr
-	PUSH	CS
-	CALL	OutStr
-	MOV	AX,0E0Dh
-	INT	10h
-	MOV	AX,0E0Ah
-	INT	10h
-	JMP	Exec02
-Exec10:	MOV	AL,DS:ComnIni.LoadRes
-	XCHG	AL,DS:ComnIni.LoadFl
-	TEST	AL,7Fh
-	JNZ	Exec11
-	JMP	Exec15
-Exec11:	CALL	GetStat			; Load VC.COM
-	MOV	CL,4
-	MOV	BX,OFFSET Last-1
-	SHR	BX,CL
-	SUB	BX,((Init00-Zero) SHR 4)-1
-	MOV	AH,48h
-	INT	21h
-	CALL	SetStat
-	SUB	AX,((Init00-Zero) SHR 4)
-	MOV	CS:RunPar,AX
-	JNC	Exec12
-	JMP	AlocEr
-Exec12:	XOR	AX,AX
-	MOV	DS:ComnIni.LoadSiz,OFFSET Last
-	MOV	SI,OFFSET OvlPrm
-	MOV	BL,CS:[SI]
-	MOV	BH,0
-	MOV	CS:[SI+BX-1],CS
-	LEA	BX,ComnIni.EPB
-	MOV	ES:[BX].CmdLine.Offs,SI
-	MOV	ES:[BX].CmdLine.Segm,CS
-	MOV	DX,ES:ComnIni.OvlPth
-	MOV	DS,CS:[2Ch]
-	MOV	AX,4B00h
-	INT	21h
-	PUSH	CS
-	POP	ES
-	CLD
-	JNC	Exec14
-	CMP	AL,3
-	JA	AlocEr
-Exec13:	MOV	DI,ES:ComnIni.OvlPth	; Error: VC.COM not found
-	MOV	DS,CS:[2Ch]
-	MOV	SI,OFFSET BadFl_S
-	CALL	NotFind
-	JNC	Exec12
-	MOV	AL,1
-	JMP	Exit00
-Exec14:	MOV	AH,4Dh
-	INT	21h
-	OR	AX,AX
-	JNE	Exec13
-	PUSH	ES
-	POP	DS
-	MOV	AX,DS:ComnIni.LoadSiz
-	CMP	AX,DS:ChkFile
-	JNE	Exec13
-Exec15:	PUSH	CS:RunPar
-	MOV	AX,OFFSET Init11
-	PUSH	AX
-	RETF
-
-AlocEr:	MOV	SI,OFFSET Aloc_S
-	PUSH	CS
-	CALL	OutStr0
-	MOV	AL,1
-Exit00:	MOV	BX,CS:Vect22.Offs
-	MOV	CS:[0Ah].Offs,BX
-	XOR	BX,BX
-	XCHG	BX,CS:Vect22.Segm
-	MOV	CS:[0Ah].Segm,BX
-Exit01:	PUSH	AX
-	PUSH	CS
-	POP	ES
-	MOV	DL,ES:ComnIni.BreakFl
-	MOV	AX,3301h
-	INT	21h
-	MOV	CX,ES:Counter
-	JCXZ	Exit03
-Exit02:	MOV	SI,ES:Counter
-	SHL	SI,1
-	MOV	DS,ES:PrgList[SI-2]
-	PUSH	CS
-	CALL	Release
-	LOOP	Exit02
-Exit03:	CMP	ES:ComnIni.ChkTSR,0
-	JZ	Exit04
-	LDS	DX,ES:Vect21
-	MOV	AX,2521h
-	INT	21h
-	LDS	DX,ES:Vect27
-	MOV	AX,2527h
-	INT	21h
-Exit04:	POP	AX
-	CMP	ES:Vect22.Segm,0
-	JNE	Exit05
-	MOV	AH,4Ch
-	INT	21h
-Exit05:	JMP	ES:Vect22
-
-NotFind	PROC	NEAR
-	PUSH	DS
-	PUSH	CS
-	CALL	OutStr0
-	POP	DS
-	MOV	SI,DI
-	PUSH	CS
-	CALL	OutStr
-	PUSH	DS
-	MOV	SI,OFFSET Retr_S
-	PUSH	CS
-	CALL	OutStr0
-	POP	DS
-NotFn1:	MOV	AH,0
-	INT	16h
-	CMP	AL,0Dh
-	JE	NotFn2
-	CMP	AL,1Bh
-	JNE	NotFn1
-	STC
-NotFn2:	RET
-NotFind	ENDP
-
-OutStr0	PROC	NEAR
-	PUSH	CS
-	POP	DS
-OutStr:	PUSH	BP
-	PUSH	BX
-	MOV	BL,7
-	LODSB
-	MOV	AH,0Eh
-	INT	10h
-	POP	BX
-	POP	BP
-	CMP	BYTE PTR DS:[SI],0
-	JNE	OutStr
-	RETF
-OutStr0	ENDP
-
-SetBrk0	PROC	NEAR
-	CLD
-	PUSH	SS
-	POP	ES
-	POP	BP
-	PUSH	CS
-	PUSH	BP
-SetBrk0	ENDP
-
-SetBrk	PROC	NEAR
-	PUSH	DS
-	PUSH	AX
-	PUSHF
-	PUSH	SS
-	POP	DS
-	MOV	AX,3300h
-	INT	21h
-	MOV	DS:ComnIni.BreakFl,DL
-	MOV	DL,0
-	MOV	AX,3301h
-	INT	21h
-	MOV	DX,OFFSET CtrlC
-	MOV	AX,2523h
-	INT	21h
-	POPF
-	POP	AX
-	POP	DS
-	RETF
-SetBrk	ENDP
-
-GetStat	PROC	NEAR
-	MOV	CX,0FFFFh
-	MOV	AX,5802h
-	INT	21h
-	JC	GetSt1
-	MOV	CL,AL
-	MOV	AX,5800h
-	INT	21h
-	MOV	CH,AL
-	MOV	BX,1
-	MOV	AX,5803h
-	INT	21h
-	MOV	BX,80h
-	MOV	AX,5801h
-	INT	21h
-GetSt1:	MOV	BP,CX
-	RET
-GetStat	ENDP
-
-SetStat	PROC	NEAR
-	PUSH	AX
-	PUSHF
-	CMP	BP,0FFFFh
-	JE	SetSt1
-	MOV	BX,BP
-	MOV	BL,BH
-	MOV	BH,0
-	MOV	AX,5801h
-	INT	21h
-	MOV	BX,BP
-	MOV	BH,0
-	MOV	AX,5803h
-	INT	21h
-SetSt1:	POPF
-	POP	AX
-	RET
-SetStat	ENDP
-
-CtrlC:	IRET
-
-New21	PROC	FAR			; INT 21h
-	CMP	AH,4Bh
-	JE	Fnc4B
-	CMP	AH,31h
-	JE	Fnc31
-	CMP	AH,49h
-	JE	Fnc49
-	CMP	AH,2Bh
-	JE	VCapi
-Old21:	JMP	CS:Vect21
-Fnc4B:	CALL	ExeProg
-	JMP	Old21
-Fnc31:	CALL	AddProg
-	JNC	Old21
-	MOV	AH,4Ch
-	JMP	Old21
-Fnc49:	CALL	FreeBlk
-	JMP	Old21
-VCapi:	CMP	CX,'VC'
-	JNE	Old21
-	CMP	DX,'OM'
-	JNE	Old21
-	PUSH	CS
-	POP	ES
-	CMP	AL,1
-	MOV	BX,OFFSET WCB1sav
-	JB	VCapi1
-	MOV	BX,OFFSET WCB2sav
-	JE	VCapi1
-	MOV	BX,OFFSET ComnIni
-VCapi1:	MOV	AX,VcApiVr*100h
-	CLC
-	RET	2
-New21	ENDP
-
-New27	PROC	FAR			; INT 27h
-	ADD	DX,0Fh
-	SHR	DX,1
-	SHR	DX,1
-	SHR	DX,1
-	SHR	DX,1
-	CALL	AddProg
-	JNC	New27a
-	MOV	AH,0
-	JMP	Old21
-New27a:	SHL	DX,1
-	SHL	DX,1
-	SHL	DX,1
-	SHL	DX,1
-	JMP	CS:Vect27
-New27	ENDP
-
-;------------- Save vectors & program name -------------
-;			DS:DX - file name
-ExeProg	PROC	C NEAR
-	PUSH	ES
-	PUSH	SI
-	PUSH	DI
-	PUSH	CX
-	PUSH	AX
-	CLD
-	PUSH	CS
-	POP	ES
-	PUSH	DS			; Copy vectors & SAVE PTR
-	XOR	SI,SI
-	MOV	DS,SI
-	MOV	DI,OFFSET IntTab
-	MOV	CX,256*2
-	CLI
-	REP	MOVSW
-	MOV	SI,4A8h
-	MOVSW
-	MOVSW
-	STI
-	POP	DS
-	MOV	SI,DX			; Save file name
-ExPrg1:	MOV	CX,SI
-ExPrg2:	LODSB
-	CMP	AL,':'
-	JE	ExPrg1
-	CMP	AL,'\'
-	JE	ExPrg1
-	CMP	AL,0
-	JNE	ExPrg2
-	MOV	SI,CX
-	MOV	DI,OFFSET NameBuf
-	MOV	CX,12
-	REP	MOVSB
-	POP	AX
-	POP	CX
-	POP	DI
-	POP	SI
-	POP	ES
-	RET
-ExeProg	ENDP
-
-;------------- Add resident program to list ------------
-;			   DX - number of paragraphs
-AddProg	PROC	NEAR
-	PUSH	DS
-	PUSH	ES
-	PUSH	BP
-	PUSH	SI
-	PUSH	DI
-	PUSH	CX
-	PUSH	BX
-	PUSH	AX
-	STI
-	CMP	CS:Counter,MaxProg
-	JB	AdPrg1
-	MOV	AX,0E07h
-	INT	10h
-	PUSH	CS
-	POP	DS
-	MOV	SI,OFFSET IntTab
-	XOR	DI,DI
-	MOV	ES,DI
-	MOV	CX,2*256
-	CLD
-	CLI
-	REP	MOVSW
-	MOV	DI,4A8h
-	MOVSW
-	MOVSW
-	STI
-	STC
-	JMP	AdPrg6
-AdPrg1:	MOV	AH,62h			; Get current PSP
-	INT	21h
-	MOV	ES,BX
-	CALL	FreeBlk
-	MOV	BX,DX
-	ADD	BX,(2+12+1+5*256+4+2 +15) SHR 4
-	MOV	AH,4Ah
-	INT	21h
-	CMC
-	JNC	AdPrg6
-	MOV	AX,ES
-	MOV	CX,ES
-	ADD	CX,DX
-	MOV	ES,CX
-	PUSH	CS
-	POP	DS
-	CLD
-	CLI
-	XOR	DI,DI			; PSP -> PrgSeg
-	STOSW
-	MOV	SI,OFFSET NameBuf	; File name -> PrgSeg
-	MOV	CX,12
-	REP	MOVSB
-	PUSH	DX			; Changed vectors -> PrgSeg
-	PUSH	DI
-	INC	DI
-	XOR	BX,BX
-	XOR	DX,DX
-	MOV	DS,BX
-	MOV	SI,OFFSET IntTab
-AdPrg2:	LODS	CS:Wrd
-	MOV	CX,AX
-	LODS	CS:Wrd
-	CMP	CX,DS:[BX].Offs
-	JNE	AdPrg3
-	CMP	AX,DS:[BX].Segm
-	JE	AdPrg4
-AdPrg3:	CMP	DL,22h
-	JE	AdPrg4
-	PUSH	AX			; Save vector
-	MOV	AL,DL
-	STOSB
-	MOV	AX,CX
-	STOSW
-	POP	AX
-	STOSW
-	INC	DH
-AdPrg4:	ADD	BX,4
-	INC	DL
-	JNE	AdPrg2
-	POP	BX
-	MOV	ES:[BX],DH
-	PUSH	CS
-	POP	DS
-	POP	DX
-	MOVSW				; SAVE PTR -> PrgSeg
-	MOVSW
-	MOV	CX,DI			; check sum -> PrgSeg
-	XOR	SI,SI
-	XOR	BX,BX
-	MOV	AH,0
-AdPrg5:	LODS	ES:Byt
-	ADD	BX,AX
-	LOOP	AdPrg5
-	MOV	AX,BX
-	STOSW
-	MOV	BX,DS:Counter		; Save PrgSeg
-	SHL	BX,1
-	MOV	DS:PrgList[BX],ES
-	INC	DS:Counter
-	STI				; Add PrgSeg size
-	DEC	DI
-	MOV	CL,4
-	SHR	DI,CL
-	INC	DI
-	ADD	DX,DI
-AdPrg6:	POP	AX
-	POP	BX
-	POP	CX
-	POP	DI
-	POP	SI
-	POP	BP
-	POP	ES
-	POP	DS
-	RET
-AddProg	ENDP
-
-;------------------ Free memory block ------------------
-;			   ES - segment for diallocation
-FreeBlk	PROC	NEAR
-	PUSH	DS
-	PUSH	SI
-	PUSH	DI
-	PUSH	CX
-	PUSH	AX
-	CLD
-	MOV	SI,OFFSET PrgList
-	MOV	DI,SI
-	MOV	CX,CS:Counter
-	JCXZ	FreBl3
-FreBl1:	MOV	DS,CS:[SI]
-	CALL	ChkBlk
-	LODS	CS:Wrd
-	JNE	FreBl2
-	PUSH	AX
-	MOV	AX,ES
-	CMP	AX,DS:[0]
-	POP	AX
-	JE	FreBl2
-	MOV	CS:[DI],AX
-	INC	DI
-	INC	DI
-FreBl2:	LOOP	FreBl1
-	SUB	SI,DI
-	SHR	SI,1
-	SUB	CS:Counter,SI
-FreBl3:	POP	AX
-	POP	CX
-	POP	DI
-	POP	SI
-	POP	DS
-	RET
-FreeBlk	ENDP
-
-;---------------------- Check sum ----------------------
-;			   DS - PrgSeg
-ChkBlk	PROC	NEAR
-	PUSH	SI
-	PUSH	DI
-	PUSH	CX
-	MOV	AL,DS:[0Eh]
-	MOV	AH,5
-	MUL	AH
-	ADD	AX,2+12+1+4
-	MOV	CX,AX
-	XOR	SI,SI
-	XOR	DI,DI
-	MOV	AH,0
-ChkBl1:	LODSB
-	ADD	DI,AX
-	LOOP	ChkBl1
-	CMP	DI,DS:[SI]
-	POP	CX
-	POP	DI
-	POP	SI
-	RET
-ChkBlk	ENDP
-
-;------------------- Release programs ------------------
-;			   DS - PrgSeg
-Release	PROC	NEAR
-	PUSH	DS
-	PUSH	ES
-	PUSH	BP
-	PUSH	SI
-	PUSH	DI
-	PUSH	DX
-	PUSH	CX
-	PUSH	BX
-	PUSH	AX
-	CALL	GetStat
-	CLD
-	CALL	ChkBlk			; Check sum
-	JNE	Relea5
-	XOR	AX,AX			; Restore vectors
-	MOV	ES,AX
-	MOV	SI,0Eh
-	LODSB
-	MOV	CX,AX
-	CLI
-	JCXZ	Relea2
-Relea1:	LODSB
-	MOV	DI,AX
-	SHL	DI,1
-	SHL	DI,1
-	MOVSW
-	MOVSW
-	LOOP	Relea1
-Relea2:	MOV	DI,4A8h			; Restore SAVE PTR
-	MOVSW
-	MOVSW
-	STI
-	MOV	SI,DS:[0]		; Release blocks
-	MOV	AH,52h
-	INT	21h
-	MOV	DS,ES:[BX-2]
-Relea3:	CMP	SI,DS:[1]
-	JNE	Relea4
-	MOV	AX,DS
-	INC	AX
-	MOV	ES,AX
-	MOV	AH,49h
-	INT	21h
-Relea4:	MOV	AX,DS
-	INC	AX
-	ADD	AX,DS:[3]
-	CMP	BYTE PTR DS:[0],'M'
-	MOV	DS,AX
-	JE	Relea3
-Relea5:	CALL	SetStat
-	POP	AX
-	POP	BX
-	POP	CX
-	POP	DX
-	POP	DI
-	POP	SI
-	POP	BP
-	POP	ES
-	POP	DS
-	RETF
-Release	ENDP
-
-LastRes:
-
-;--------------------- Release data --------------------
-IntTab	DD	256	DUP(?)
-SavePtr	DD	?
-Vect21	DD	?
-Vect22	DD	?
-Vect27	DD	?
-Counter	DW	?
-PrgList	DW	MaxProg	DUP(?)
-NameBuf	DB	12	DUP(?)
-
-;------------------ Data save segment ------------------
-WCB1sav	DB	WCBsave + 13 * MinFls	DUP(?)	; WCB1
-WCB2sav	DB	WCBsave + 13 * MinFls	DUP(?)	; WCB2
-ComnIni	DB	CmnSave			DUP(?)	; Common data
-DataSav	DB	LenStk			DUP(?)	; Local stack
-VcStack:
-LastDat:
-
-;-------------------------- Data -----------------------
-	.CONST
-Title_S	DB	0FFh,14,'The ',PrgName,', Version ',VcVers,0
-Suff_S	DB	' ',VcSuff,0
-Copyr_S	DB	13,10, 'Copyright (C) 1991-2000 Vsevolod V. Volkov',0
-CrLf_S	DB	13,10, '$'
-Retrn_S	DB	13,10, 'Press ENTER to return ', 0
-	DB	13,10, 'to the ',PrgName, 0
-NoIni_S	DB	    'VC.INI is not correct.'
-	DB	13,10, 0
-Vers_S	DB	13,10, 'This program requires DOS 3.20 or later.'
-	DB	13,10, 0
-Comsp	DB	'COMSPEC='
-NcEnv	DB	'VC='
-TempEnv	DB	'TEMP='
-
-	.DATA
-Back_C	EQU	0
-Cursr_C	EQU	1
-Slct_C	EQU	2
-CurSl_C	EQU	3
-Title_C	EQU	4
-KeyNu_C	EQU	5
-KeyTi_C	EQU	6
-Menu_C	EQU	7
-MnCur_C	EQU	8
-MnuBx_C	EQU	9
-MnuTx_C	EQU	10
-MnuBr_C	EQU	11
-MnuCu_C	EQU	12
-MnuCB_C	EQU	13
-MnuDr_C	EQU	14
-MnuMi_C	EQU	15
-Box_C	EQU	16
-BoxBr_C	EQU	17
-BoxCu_C	EQU	18
-Conf_C	EQU	19
-CnfRe_C	EQU	20
-CnfBo_C	EQU	21
-CnfUn_C	EQU	22
-Hist_C	EQU	23
-HstCu_C	EQU	24
-HlBrd_C	EQU	25
-HlpMn_C	EQU	26
-Help_C	EQU	27
-HlpBo_C	EQU	28
-HlpRe_C	EQU	29
-HlpUn_C	EQU	30
-Err_C	EQU	31
-ErInv_C	EQU	32
-ErBr_C	EQU	33
-Clock_C	EQU	34
-Arrow_C	EQU	35
-Sky1_C	EQU	36
-Sky2_C	EQU	37
-ShadFl	EQU	38
-
-Palets	DB	07h,07h,1Bh,07h,07h,07h	;  0 - Main windows
-	DB	70h,70h,30h,70h,70h,70h	;  1 - Cursor
-	DB	0Fh,0Fh,1Eh,0Fh,0Fh,0Fh	;  2 - Selected files
-	DB	7Fh,09h,3Eh,09h,70h,70h	;  3 - Cursor for selected files
-	DB	0Fh,0Fh,1Eh,0Fh,0Fh,0Fh	;  4 - "Name   Size ..."
-	DB	07h,07h,07h,07h,07h,07h	;  5 - Key bar numbers
-	DB	70h,70h,30h,70h,70h,70h	;  6 - Key bar titles
-	DB	70h,70h,30h,70h,70h,70h	;  7 - Menu bar
-	DB	0Fh,0Fh,0Fh,0Fh,0Fh,0Fh	;  8 - Menu bar cursor
-	DB	70h,70h,30h,70h,70h,70h	;  9 - Menu box border
-	DB	70h,70h,3Fh,70h,70h,70h	; 10 - Menu box text
-	DB	7Fh,70h,3Eh,70h,70h,70h	; 11 - Menu box high letters
-	DB	07h,0Fh,0Fh,0Fh,0Fh,0Fh	; 12 - Menu box text cursor
-	DB	0Fh,0Fh,0Eh,0Fh,0Fh,0Fh	; 13 - Menu box high letters cursor
-	DB	70h,70h,30h,70h,70h,70h	; 14 - Menu box dark lines
-	DB	70h,70h,33h,70h,70h,70h	; 15 - Menu box dark lines '-'
-	DB	07h,07h,70h,07h,07h,07h	; 16 - Function box
-	DB	0Fh,0Fh,7Eh,0Fh,0Fh,0Fh	; 17 - Function box bright
-	DB	70h,70h,30h,70h,70h,70h	; 18 - Function box cursor
-	DB	07h,07h,3Fh,07h,07h,07h	; 19 - Configuration window
-	DB	70h,70h,0Fh,70h,70h,70h	; 20 - Configuration cursor
-	DB	0Fh,0Fh,3Eh,0Fh,0Fh,0Fh	; 21 - Configuration window bright
-	DB	7Fh,09h,0Eh,09h,70h,70h	; 22 - Configuration cursor bright
-	DB	70h,70h,3Fh,70h,70h,70h	; 23 - History window
-	DB	07h,07h,0Fh,07h,07h,07h	; 24 - History cursor
-	DB	07h,07h,13h,07h,07h,07h	; 25 - Menu help border
-	DB	70h,70h,30h,70h,70h,70h	; 26 - Menu help window
-	DB	07h,07h,30h,07h,07h,07h	; 27 - Help window
-	DB	0Fh,0Fh,3Fh,0Fh,0Fh,0Fh	; 28 - Help window bold
-	DB	70h,70h,0Fh,70h,70h,70h	; 29 - Help reversive
-	DB	0Fh,09h,3Eh,09h,0Fh,0Fh	; 30 - Help underline
-	DB	07h,07h,4Fh,07h,07h,07h	; 31 - Error windows
-	DB	70h,70h,70h,70h,70h,70h	; 32 - Error window cursor
-	DB	0Fh,0Fh,4Eh,0Fh,0Fh,0Fh	; 33 - Error window bright
-	DB	70h,70h,30h,70h,70h,70h	; 34 - Clock
-	DB	0Fh,0Fh,1Eh,0Fh,0Fh,0Fh	; 35 - Arrows in view/edit
-	DB	07h,07h,0Bh,07h,07h,07h	; 36 - Screen blank
-	DB	0Fh,0Fh,0Fh,0Fh,0Fh,0Fh	; 37 - Screen blank light stars
-	DB	02h,02h,01h,02h,00h,00h	; 38 - Shadow flag
-	DB	02h,02h,02h,02h,02h,02h	; 39 - Blink / High background / None
-DefInit	DB	1			; FulScr
-	DB	0			; MenuVs
-	DB	1			; KeyBar
-	DB	1			; Prompt
-	DB	1			; InsDwn
-	DB	0			; AutoMnu
-	DB	1			; MiniSta
-	DB	0			; Clock
-	DB	1			; AutoCD
-	DB	1			; AutoSav
-	DB	1			; ColTyp
-	DB	5			; BlDelay
-	DB	1			; LoadFl
-	DB	1			; UnSlct
-	DB	1			; ErrSnd
-	DB	0			; LftMous
-	DB	1			; ZoomWin
-	DB	1			; AltBar
-	DB	1			; EscBar
-	DB	0			; ExecTyp
-	DB	0			; AutoSiz
-	DB	1			; HidDirs
-	DB	1			; QuitAck
-	DB	2			; SnowMod
-	DB	1			; AltView
-	DB	1			; AltEdit
-	DB	1			; ClrBuf
-	DB	1			; Active
-	DB	0			; Ctrl_O
-	DB	1			; ChkTSR
-	DB	1			; ChgTree
-	DB	1			; DriveB
-	DB	MiliSec, Sec		; DelayTm
-	DB	'úù'			; StarTab
-DefWCB	DB	0			; WinTyp
-	DB	0			; BrfFul
-	DB	1			; Visible
-	DB	1			; Hidden
-	DB	0			; MasTyp
-	DB	8			; SortTyp
-	DB	0			; Ctrl_L
-	DB	0			; DskMas
-FncTab	DW	4800h, F00_00		; Up
-	DW	5000h, F01_00		; Down
-	DW	4B00h, F02_00		; Left
-	DW	4D00h, F03_00		; Right
-	DW	4900h, F04_00		; PgUp
-	DW	5100h, F05_00		; PgDn
-	DW	4700h, F06_00		; Home
-	DW	4F00h, F07_00		; End
-	DW	5200h, F08_00		; Ins     - select / unselect
-	DW	4E2Bh, F09_00		; Grey +  - select group
-	DW	4A2Dh, F10_00		; Grey -  - unselect group
-	DW	372Ah, F76_00		; Grey *  - invert group
-	DW	0F09h, F20_00		; Tab     - change active panel
-	DW	1C0Dh, F21_00		; Enter   - run / change directory
-	DW	000Ah, F27_00		; ^Enter  - history command
-	DW	011Bh, F74_00		; Esc     - clear command line / on/off
-	DW	000Dh, F78_00		; ^M      - restore marks
-	DW	000Fh, F11_00		; ^O      - on/off panels
-	DW	0010h, F12_00		; ^P      - on/off unactive panel
-	DW	5E00h, F13_00		; ^F1     - on/off left panel
-	DW	5F00h, F14_00		; ^F2     - on/off right panel
-	DW	0015h, F15_00		; ^U      - swap panels
-	DW	0002h, F16_00		; ^B      - on/off key bar
-	DW	0012h, F17_00		; ^R      - re-read
-	DW	0006h, M16_00		; ^F      - filter
-	DW	2308h, M16_10		; ^H      - hidden files
-	DW	0001h, M30_00		; ^A      - attributes
-	DW	0003h, M49_00		; ^C      - compare directories
-	DW	000Ch, F18_00		; ^L      - info
-	DW	001Ah, F79_00		; ^Z      - tree
-	DW	8400h, F22_00		; ^PgUp   - CD ..
-	DW	7600h, F23_00		; ^PgDn   - change directory
-	DW	001Ch, F24_00		; ^\      - CD \
-	DW	0005h, F25_00		; ^E      - previous history command
-	DW	0018h, F26_00		; ^X      - next history command
-	DW	0009h, F80_00		; ^I	  - insert files
-	DW	001Bh, F81_00		; ^[	  - insert left path
-	DW	001Dh, F82_00		; ^]	  - insert right path
-	DW	4400h, F30_00		; F10     - quit
-	DW	3C00h, F32_00		; F2      - user menu
-	DW	3D00h, F33_00		; F3      - view
-	DW	3E00h, F34_00		; F4      - edit
-	DW	3F00h, F35_00		; F5      - copy
-	DW	4000h, F36_00		; F6      - rename / move
-	DW	4100h, F37_00		; F7      - make directory
-	DW	4200h, F38_00		; F8      - delete
-	DW	4300h, F39_00		; F9      - pull down menu
-	DW	5D00h, F40_00		; Shift F10 - pull down menu
-	DW	5500h, F42_00		; Shift F2  - main menu...
-	DW	5600h, F43_00		; Shift F3  - view...
-	DW	5700h, F44_00		; Shift F4  - edit...
-	DW	5800h, F45_00		; Shift F5  - copy...
-	DW	5900h, F46_00		; Shift F6  - rename/move...
-	DW	5A00h, F47_00		; Shift F7  - make directory...
-	DW	5B00h, F48_00		; Shift F8  - delete...
-	DW	5C00h, M75_00		; Shift F9  - save setup
-	DW	6100h, F54_00		; ^F4     - change label
-	DW	6200h, F55_00		; ^F5     - copy file
-	DW	6300h, F56_00		; ^F6     - rename/move file
-	DW	6500h, F58_00		; ^F8     - delete file
-	DW	6800h, F61_00		; Alt F1  - change left drive
-	DW	6900h, F62_00		; Alt F2  - change right drive
-	DW	6A00h, F63_00		; Alt F3  - internal viewer
-	DW	6B00h, F64_00		; Alt F4  - internal editer
-	DW	6C00h, F65_00		; Alt F5  - memory info
-	DW	6D00h, M42_00		; Alt F6  - directory sizes
-	DW	6E00h, F67_00		; Alt F7  - file find
-	DW	6F00h, F68_00		; Alt F8  - history
-	DW	7000h, F69_00		; Alt F9  - EGA lines
-	DW	7100h, M41_00		; Alt F10 - Tree
-	DW     0FD00h, F39_00		; Alt     - pull down menu
-	DW     0FE00h, F75_00		;         - auto CD / quick view
-	DW	0
-
-;--------------------- Main module ---------------------
-	.CODE
-	ORG	LastRes
-
-Alloc0:	CLD
-	MOV	SI,100h
-	MOV	CX,OFFSET Last-100h
-	XOR	BX,BX
-	XOR	DX,DX
-	MOV	AH,0
-Alloc1:	LODSB
-	ADD	BX,AX
-	LOOP	Alloc1
-	MOV	SI,80h
-	MOV	DI,OFFSET OvlPrm
-	MOV	CL,DS:[DI]
-	DEC	CX
-	REPE	CMPSB
-	JNE	Alloc3
-	LODSW
-	CMP	BYTE PTR DS:[SI],0Dh
-	JNE	Alloc3
-	MOV	ES,AX
-	XCHG	BX,ES:ComnIni.LoadSiz
-	MOV	ES,ES:RunPar
-	MOV	SI,OFFSET Init00
-	MOV	DI,SI
-	MOV	CX,BX
-	SUB	CX,SI
-	REP	MOVSB
-	MOV	AX,4C00h
-	SUB	BX,OFFSET Last
-	JE	Alloc2
-	INC	AX
-Alloc2:	INT	21h
-Alloc3:	MOV	DS:ChkFile,BX
-	MOV	AH,30h			; Check DOS version
-	INT	21h
-	CMP	AL,3
-	JB	Alloc4
-	XCHG	AL,AH
-	CMP	AX,314h
-	JAE	Alloc5
-	MOV	SI,OFFSET Vers_S
-	PUSH	CS
-	CALL	OutStr0
-	MOV	AX,4C02h
-	INT	21h
-Alloc4:	RETN
-Alloc5:	XOR	BP,BP			; Allocate segments
-	MOV	BX,((LastDat-Zero-1) SHR 4)+1
-	MOV	DX,DS
-	ADD	DX,BX
-	INC	DX
-	PUSH	DX
-	MOV	DX,OFFSET Last-1
-	MOV	SI,DX
-	SUB	DX,(Init00-Zero) AND 0FFF0h
-	MOV	DI,DX
-	PUSH	DX
-	MOV	CL,4
-	SHR	DX,CL
-	INC	DX
-	POP	CX
-	INC	CX
-	PUSH	BX
-	ADD	BX,DX
-	INC	BX
-	MOV	AH,4Ah
-	INT	21h
-	POP	BX
-	POP	ES
-	JNC	Alloc6
-	XCHG	BX,DX			; Allocate transit block
-	MOV	AH,48h
-	INT	21h
-	XCHG	BX,DX
-	JC	Alloc9
-	MOV	ES,AX
-	STD
-	REP	MOVSB
-	CLD
-	MOV	SP,OFFSET VcStack
-	PUSH	ES
-	PUSH	CS			; Compress resident block
-	POP	ES
-	MOV	AH,4Ah
-	INT	21h
-	POP	ES
-	JMP	Alloc7
-Alloc6:	STD
-	CLI
-	PUSH	CS
-	POP	SS
-	MOV	SP,OFFSET VcStack
-	REP	MOVSB
-	CLD
-
-;-------- Split into resident and transit parts --------
-	MOV	AX,ES
-	DEC	AX
-	PUSH	AX
-	MOV	AX,CS
-	DEC	AX
-	MOV	DS,AX
-	MOV	AL,'M'
-	XCHG	AL,DS:[0]
-	XCHG	BX,DS:[3]
-	SUB	BX,DS:[3]
-	DEC	BX
-	POP	DS
-	MOV	DS:[0],AL
-	MOV	DS:[1],CS
-	MOV	DS:[3],BX
-	STI
-	PUSH	CS
-	POP	DS
-Alloc7:	MOV	AX,ES
-	SUB	AX,(Init00-Zero) SHR 4
-	MOV	DS:RunPar,AX
-	PUSH	AX
-	CALL	SetStat
-	MOV	AX,OFFSET Init00
-	PUSH	AX
-	RETF
-
-Alloc9:	MOV	SI,OFFSET Aloc_S	; Error
-	PUSH	CS
-	CALL	OutStr0
-	CALL	SetStat
-	MOV	AX,4C01h
-	INT	21h
-
-;------------------ Read configuration -----------------
-Init00:	MOV	ES,DS:[2Ch]
-	MOV	DI,OFFSET WCB1sav + WCBsave
-	MOV	DX,DI
-	CALL	MainPth
-	PUSH	DI
-	PUSH	DX
-	MOV	SI,OFFSET Init_F
-	MOV	BP,OFFSET ComnIni - (3 + 2*WCBini)
-	MOV	CX, 3 + 2*WCBini + CmnIni + 2 + 1
-	CALL	ReadOne
-	MOV	BX,0
-	JC	Init03
-	DEC	CX
-	SUB	AX,CX
-	JNE	Init02
-	DEC	CX
-	DEC	CX
-	MOV	SI,BP
-	XOR	DX,DX
-Init01:	LODSB
-	ADD	DX,AX
-	LOOP	Init01
-	LODSW
-	CMP	AX,DX
-	JNE	Init02
-	MOV	DI,BP
-	MOV	AL,'V'
-	MOV	CL,3
-	REPE	SCASB
-	JNE	Init02
-	MOV	SI,DI
-	MOV	DI,OFFSET WCB1sav
-	MOV	CL,WCBini
-	PUSH	CX
-	REP	MOVSB
-	POP	CX
-	MOV	DI,OFFSET WCB2sav
-	REP	MOVSB
-	JMP	Init04
-Init02:	MOV	BL,1
-
-;--------------------- Default init --------------------
-Init03:	PUSH	DS
-	PUSH	CS
-	POP	DS
-	MOV	SI,OFFSET Palets
-	MOV	DI,OFFSET ComnIni
-	MOV	CX,OFFSET ResIni
-	REP	MOVSB
-	MOV	CL,CmnIni-ResIni
-	MOV	AL,0
-	REP	STOSB
-	MOV	SI,OFFSET DefWCB
-	MOV	DI,OFFSET WCB1sav
-	MOV	CL,WCBini
-	REP	MOVSB
-	POP	DS
-	MOV	AH,19h
-	INT	21h
-	MOV	DL,AL
-	INC	DX
-	ADD	AL,'A'
-	MOV	DI,OFFSET WCB1sav.WinPath
-	STOSB
-	MOV	AX,'\:'
-	STOSW
-	MOV	SI,DI
-	MOV	AL,0
-	STOSB
-	MOV	AH,47h
-	INT	21h
-	MOV	SI,OFFSET WCB1sav
-	MOV	DI,OFFSET WCB2sav
-	MOV	CX,WCBini
-	REP	MOVSB
-	MOV	DS:WCB1sav.Visible,CL
-
-;--------------------- Output Report -------------------
-Init04:	CALL	ChkMode
-	JZ	Init05
-	MOV	AX,3
-	INT	10h
-Init05:	PUSH	CS			; Output message
-	POP	DS
-	MOV	DX,OFFSET ComnIni.ExtMain
-	MOV	DI,DX
-	MOV	SI,OFFSET Title_S+2
-	CALL	MvzLin0
-	MOV	SI,OFFSET Suff_S
-	CALL	MvzLin0
-	MOV	SI,OFFSET Copyr_S
-	CALL	MvzLin0
-	MOV	SI,OFFSET CrLf_S
-	CALL	MvzLin0
-	PUSH	ES
-	POP	DS
-	MOV	AH,9
-	INT	21h
-	OR	BL,BL			; Error in INI file
-	JE	Init09
-	MOV	SI,OFFSET NoIni_S
-	CALL	OutStr1
-
-;--------------- Read main extension file --------------
-Init09:	POP	DX
-	POP	DI
-	MOV	SI,OFFSET Ext_F
-	MOV	BP,OFFSET ComnIni.ExtMain
-	MOV	CX,LenExt-1
-	CALL	ReadOne
-	JC	Init10
-	ADD	BP,AX
-Init10:	MOV	BYTE PTR DS:[BP],1Ah
-
-;---------------- Initialize main data -----------------
-	MOV	BX,OFFSET ComnIni
-	MOV	SI,OFFSET WCB1sav
-	MOV	DI,OFFSET WCB2sav
-	MOV	AX,OFFSET DskBuf
-	MOV	DS:[SI].CurAdr,AX
-	MOV	DS:[DI].CurAdr,AX
-	MOV	DS:[SI].First,AX
-	MOV	DS:[DI].First,AX
-	MOV	DS:[SI].EndBuf,AX
-	MOV	DS:[DI].EndBuf,AX
-	XOR	AX,AX
-	MOV	DS:Counter,AX
-	MOV	DS:[BX].CrnPath,AL
-	MOV	DS:[BX].ViewFil,AL
-	MOV	DS:[BX].ToFile,AL
-	MOV	DS:[BX].SrchStr,AL
-	MOV	DS:[BX].HstBuf.Wrd,AX
-	MOV	DS:[BX].LastMnu,1
-	DEC	AX
-	MOV	DS:[BX].MouseX,AX
-	MOV	DS:[BX].MouseY,AX
-	MOV	DS:[BX].LoadRes,AL
-	MOV	AL,DS:[BX].AutoMnu
-	MOV	DS:[BX].MenuFl,AL
-	PUSH	DS
-	PUSH	CS
-	POP	DS
-	MOV	SI,OFFSET Mask_S+1
-	LEA	DI,[BX].SelMas
-	MOV	CX,4
-	REP	MOVSB
-	MOV	SI,OFFSET Mask_S
-	LEA	DI,[BX].FindStr
-	MOV	CL,5
-	REP	MOVSB
-	POP	DS
-	MOV	AX,OFFSET SetBrk
-	CALL	CallPSP
-	MOV	AX,OFFSET Exit01
-	XCHG	AX,DS:[0Ah].Offs
-	MOV	DS:Vect22.Offs,AX
-	MOV	AX,DS
-	XCHG	AX,DS:[0Ah].Segm
-	MOV	DS:Vect22.Segm,AX
-	CMP	DS:[BX].ChkTSR,0
-	JZ	Init11
-	MOV	AX,3521h
-	INT	21h
-	MOV	DS:Vect21.Offs,BX
-	MOV	DS:Vect21.Segm,ES
-	XOR	AX,AX
-	MOV	ES,AX
-	CLI
-	MOV	ES:[4*21h].Offs,OFFSET New21
-	MOV	ES:[4*21h].Segm,DS
-	STI
-	MOV	AX,3527h
-	INT	21h
-	MOV	DS:Vect27.Offs,BX
-	MOV	DS:Vect27.Segm,ES
-	MOV	DX,OFFSET New27
-	MOV	AH,25h
-	INT	21h
-
-;------------ Allocate Secondary Data Segment ----------
-Init11:	MOV	AX,CS
-	ADD	AX,(Init00-Zero) SHR 4
-	MOV	ES,AX
-	MOV	BX,0FFFFh
-	MOV	AH,4Ah
-	INT	21h
-	MOV	SI,BX
-	CMP	AX,8
-	JE	Init12
-	XOR	SI,SI
-Init12:	MOV	CL,4
-	MOV	BX,OFFSET Last-1
-	SHR	BX,CL
-	SUB	BX,((Init00-Zero) SHR 4)-1
-	MOV	AH,4Ah
-	INT	21h
-	PUSH	DS
-	POP	ES
-	MOV	BX,0FFFFh
-	MOV	AH,48h
-	INT	21h
-	MOV	AH,48h
-	INT	21h
-	MOV	ES,AX
-	MOV	DX,((SIZE MainDat-1) SHR 4)+1
-	MOV	DI,((SIZE WCBdef -1) SHR 4)+1
-	MOV	AX,((   MinView  -1) SHR 4)+1
-	ADD	AX,DX
-	ADD	AX,DI
-	ADD	AX,DI
-	CMP	AX,BX
-	JBE	Init13
-	MOV	AX,OFFSET AlocEr
-	PUSH	SS
-	PUSH	AX
-	RETF
-Init13:	MOV	ES:FreMem2,BX
-	CMP	SI,BX
-	JAE	Init14
-	MOV	SI,BX
-Init14:	MOV	ES:FreMem1,SI
-	MOV	AX,ES
-	ADD	AX,DX
-	MOV	ES:WCB1seg,AX
-	ADD	AX,DI
-	MOV	ES:WCB2seg,AX
-	ADD	AX,DI
-	MOV	ES:ViewSeg,AX
-	MOV	CS:SecDat,ES
-
-;------------------ Restore data segment ---------------
-	CLD
-	XOR	DI,DI
-	MOV	SI,OFFSET ComnIni
-	MOV	CX,CmnSave
-	REP	MOVSB
-	PUSH	ES
-	MOV	ES,ES:WCB1seg
-	MOV	SI,OFFSET WCB1sav
-	CALL	Expand
-	POP	ES
-	PUSH	ES
-	MOV	ES,ES:WCB2seg
-	MOV	SI,OFFSET WCB2sav
-	CALL	Expand
-	POP	DS
-
-;------------------- Set Error Vectors -----------------
-	CALL	HookVct
-	PUSH	ES
-	POP	DS
-
-;------------------ Set Display Segment ----------------
-	CALL	ChkMode
-	JZ	Init17
-	MOV	BL,AH
-	MOV	CX,2000h
-	MOV	AH,1
-	INT	10h
-	PUSH	DS
-	MOV	SI,OFFSET Retrn_S
-	CALL	OutStr1
-	INC	SI
-	CMP	BL,80
-	JB	Init15
-	INC	SI
-	INC	SI
-Init15:	CALL	OutStr1
-	POP	DS
-Init16:	MOV	AH,0
-	INT	16h
-	CMP	AL,0Dh
-	JNE	Init16
-	MOV	AL,DS:ScrMod
-	MOV	AH,0
-	INT	10h
-	MOV	AH,0Fh
-	INT	10h
-	AND	AL,7Fh
-Init17:	MOV	DS:ScrMod,AL
-	MOV	DS:ScrPage,BH
-
-;------------------ Correct cursor size ----------------
-	MOV	AH,3
-	INT	10h
-	CMP	CH,0Fh
-	JBE	Init18
-	MOV	CX,607h
-Init18:	CMP	CX,67h
-	JNE	Init19
-	MOV	CX,607h
-Init19:	CMP	DS:ScrMod,7
-	JNE	Init20
-	CMP	CX,607h
-	JNE	Init20
-	MOV	CX,0B0Ch
-Init20:	MOV	AH,1
-	INT	10h
-
-;---------------- Initialize data segment --------------
-IniSave	EQU	WCB1sav
-
-	MOV	DX,OFFSET Country	; Country
-	MOV	AX,3800h
-	INT	21h
-	MOV	DI,OFFSET TmpBuf	; Lower case table
-	MOV	SI,OFFSET LowTab
-	MOV	CX,80h
-	PUSH	DI
-	PUSH	CX
-Init21:	MOV	AL,CL
-	NEG	AL
-	MOV	DS:[SI],AL
-	INC	SI
-	CALL	DS:Country.CaseMap
-	STOSB
-	LOOP	Init21
-	POP	CX
-	POP	SI
-	MOV	BH,0
-	MOV	AH,80h
-Init22:	LODSB
-	CMP	AL,AH
-	JE	Init23
-	CMP	AL,80h
-	JB	Init23
-	MOV	BL,AL
-	MOV	DS:LowTab[BX-128],AH
-Init23:	INC	AH
-	LOOP	Init22
-	AND	DS:LoadFl,7Fh
-	MOV	AX,SS:[2]		; Memorys
-	MOV	DS:Memorys,AX
-	XOR	AX,AX
-	MOV	SS:IniSave,AL
-	MOV	DS:DosBuf,AL		; DosBuf
-	MOV	BX,OFFSET EPB		; EPB
-	MOV	DS:[BX].EnvSeg,AX
-	MOV	DS:[BX].FCB1.Offs,5Ch
-	MOV	DS:[BX].FCB1.Segm,ES
-	MOV	DS:[BX].FCB2.Offs,6Ch
-	MOV	DS:[BX].FCB2.Segm,ES
-	MOV	ES,SS:[2Ch]		; ComSpec
-	PUSH	DS
-	PUSH	CS
-	POP	DS
-	XOR	DI,DI
-Init24:	CMP	AL,ES:[DI]
-	JE	Init25
-	MOV	SI,OFFSET Comsp
-	MOV	CX,8
-	REPE	CMPSB
-	JE	Init26
-	DEC	DI
-	MOV	CH,0FFh
-	REPNE	SCASB
-	JMP	Init24
-Init25:	XOR	DI,DI
-Init26:	POP	DS
-	MOV	DS:ComSpec,DI
-	XOR	DI,DI			; OvlPth
-Init27:	CMP	AL,ES:[DI]
-	JE	Init28
-	MOV	CH,0FFh
-	REPNE	SCASB
-	JMP	Init27
-Init28:	ADD	DI,3
-	MOV	DS:OvlPth,DI
-	MOV	DI,OFFSET NcPath	; NcPath
-	PUSH	ES
-	PUSH	DI
-	CALL	MainPth
-	POP	SI
-	CALL	PathLin
-	POP	ES
-	MOV	DI,OFFSET TempDir	; TempDir
-	MOV	SI,OFFSET TempEnv
-	MOV	CX,5
-	CALL	MnPth0
-	XOR	AX,AX
-	MOV	DS:DosCol,AL		; DosCol
-	MOV	DS:BegCol,AL		; BegCol
-	MOV	DS:OutCol,AL		; OutCol
-	MOV	DS:Quote,AL		; Quote
-	MOV	DS:SftErr,AL		; SftErr
-	MOV	DS:BlocEr,AL		; BlocEr
-	MOV	DS:TstEGA,AL		; TstEGA
-	MOV	DS:WinMous,AL		; WinMous
-	MOV	DS:WinLeav,AL		; WinLeav
-	MOV	DS:HstAdr,OFFSET HstBuf	; HstAdr
-	MOV	DS:BarPrev,0FFh		; BarPrev
-	MOV	AH,19h			; DosChg
-	INT	21h
-	MOV	DS:DosChg[0],AL
-	MOV	AH,12h			; TstEGA
-	MOV	BX,0FF10h
-	INT	10h
-	CMP	BX,0FF10h
-	JE	Init29
-	MOV	DS:TstEGA,1
-Init29:	MOV	AL,25			; Lines
-	MOV	DL,0
-	CMP	DS:TstEGA,DL
-	JE	Init30
-	PUSH	ES
-	PUSH	AX
-	MOV	BH,0
-	MOV	AX,1130h
-	INT	10h
-	POP	AX
-	POP	ES
-	OR	DL,DL
-	JE	Init30
-	INC	DX
-	MOV	AL,MaxLins
-	CMP	AL,DL
-	JBE	Init30
-	MOV	AL,DL
-Init30:	MOV	DS:Lines,AL
-	MOV	AH,1			; Snow
-	CMP	DS:ScrMod,7
-	JE	Init33
-	CMP	DS:SnowMod,1
-	JE	Init33
-	MOV	DX,03DAh
-	MOV	BX,8000h
-	JB	Init31
-	CMP	DS:TstEGA,BL
-	JNE	Init33
-Init31:	STI
-	DEC	BX
-	JE	Init33
-	MOV	CX,7			; Const2_1 ???
-	CLI
-Init32:	IN	AL,DX
-	TEST	AL,1
-	JZ	Init31
-	LOOP	Init32
-	MOV	AH,0
-Init33:	STI
-	MOV	DS:Snow,AH
-	CALL	ScrOffs			; Screen Offset
-	MOV	BX,0B800h		; Screen Segment
-	CMP	DS:ScrMod,7
-	JNE	Init34
-	MOV	BH,0B0h
-Init34:	MOV	ES,BX			; Virtual screen buffer
-	MOV	AH,0FEh
-	INT	10h
-	MOV	CX,ES
-	PUSH	DS
-	POP	ES
-	MOV	AL,0
-	CMP	CX,BX
-	JE	Init35
-	MOV	AL,1
-	MOV	DS:Snow,AL
-Init35:	MOV	DS:Screen.Segm,CX
-	MOV	DS:TopView,AL
-	MOV	CX,'DE'			; Check DESQWIEV
-	MOV	DX,'SQ'
-	MOV	AX,2B01h
-	INT	21h
-	INC	AX
-	MOV	DS:DesqVie,AL
-	XOR	BX,BX			; VerDOS
-	MOV	AX,3306h
-	INT	21h
-	XCHG	AX,BX
-	OR	AX,AX
-	JNE	Init36
-	MOV	AH,30h
-	INT	21h
-Init36:	CMP	AX,4
-	JNE	Init37
-	CMP	BH,0FFh
-	JNE	Init37
-	MOV	AH,1
-Init37:	MOV	DS:VerDOS,AX
-	MOV	SI,DS:WCB1seg		; WCBseg
-	MOV	DI,DS:WCB2seg
-	PUSH	DS
-	MOV	DS,SI
-	MOV	DS:ChgFlg,1
-	MOV	DS,DI
-	MOV	DS:ChgFlg,1
-	POP	DS
-	CMP	DS:Active,0
-	JE	Init38
-	XCHG	DI,SI
-Init38:	MOV	DS:WCBcrn,SI
-	MOV	DS:WCBsec,DI
-
-;---------------------- Set DOS color ------------------
-	CALL	CurNl
-	MOV	AX,0E0Dh
-	INT	10h
-	MOV	AX,0E0Ah
-	INT	10h
-	CALL	CurNl
-	MOV	AH,8
-	INT	10h
-	PUSH	AX
-	MOV	DL,' '
-	MOV	AH,6
-	INT	21h
-	MOV	AX,0E0Dh
-	INT	10h
-	MOV	AH,8
-	INT	10h
-	MOV	DS:CrntCol,AH
-	POP	AX
-	MOV	BL,AH
-	MOV	CX,1
-	MOV	AH,9
-	INT	10h
-
-;----------------------- Set cursor --------------------
-Init40:	PUSH	ES
-	POP	DS
-	MOV	AH,0Fh
-	INT	10h
-	MOV	AH,3
-	INT	10h
-	CMP	DS:KeyBar,0
-	JE	Init41
-	MOV	AL,DS:Lines
-	DEC	AX
-	CMP	DH,AL
-	JB	Init41
-	MOV	DH,AL
-	DEC	DH
-	MOV	AX,0E0Ah
-	INT	10h
-Init41:	MOV	AL,DH
-	MOV	DS:MenuBuf[0],AL
-	PUSH	DS
-	MOV	DS,DS:WCBcrn
-	CMP	DS:Visible,0
-	POP	DS
-	JE	Init42
-	CALL	BegBX
-	CALL	SizDX
-	ADD	DH,BH
-	CMP	AL,DH
-	JAE	Init42
-	MOV	AL,DH
-Init42:	MOV	DS:DosLin,AL
-	CALL	HidCur
-
-;--------------------- Save Screen ---------------------
-	CALL	SavScr
-	CALL	IniMous
-
-;------------------ Save Main Windows ------------------
-	MOV	SI,OFFSET ScrBuf
-	MOV	DI,OFFSET UserScr
-	MOV	AL,DS:Lines
-	DEC	AX
-	MOV	AH,80
-	MUL	AH
-	MOV	CX,AX
-	REP	MOVSW
-
-;----------------------- Auto file ---------------------
-	CMP	DS:LoadRes,0FFh
-	JNE	Init49
-	MOV	DS:LoadRes,0
-	PUSH	SS
-	POP	DS
-	MOV	SI,81h
-	CALL	FndLet
-	CALL	Init46
-	JE	Init49
-	MOV	DI,OFFSET DosBuf
-Init43:	LODSB
-	CALL	Init46
-	JE	Init45
-	CMP	AL,9
-	JNE	Init44
-	MOV	AL,' '
-Init44:	STOSB
-	JMP	Init43
-Init45:	PUSH	ES
-	POP	DS
-	XOR	AX,AX
-	STOSW
-	MOV	AL,DS:MenuBuf[0]
-	DEC	AX
-	MOV	DS:DosLin,AL
-	MOV	AL,81h
-	XCHG	AL,DS:LoadFl
-	MOV	DS:LoadRes,AL
-	JMP	F21_31
-
-Init46	PROC	NEAR
-	CMP	AL,0
-	JE	Init47
-	CMP	AL,0Dh
-	JE	Init47
-	CMP	AL,0Ah
-Init47:	RET
-Init46	ENDP
-
-Mvz2lin	PROC	NEAR
-	PUSH	DS
-	CALL	MvzLin0
-	PUSH	ES
-	POP	DS
-	MOV	SI,BP
-	CALL	MvzLin0
-	POP	DS
-	RET
-Mvz2lin	ENDP
-
-CurNl	PROC	NEAR
-	MOV	AH,0Fh
-	INT	10h
-	MOV	AH,3
-	INT	10h
-	MOV	AH,DS:Lines
-	CMP	DH,AH
-	JB	Init47
-	DEC	AH
-	MOV	AL,0
-	JMP	Cursor
-CurNl	ENDP
-
-Init49:
-
-;---------------- Output menu & key bar ----------------
-	MOV	AL,0
-	CALL	PutMnu
-	MOV	AL,0FFh
-	CALL	PutKey
-
-;--------------------- Main windows --------------------
-Init50:	CALL	HidCur
-	MOV	SI,ES:WCBcrn
-	MOV	DI,ES:WCBsec
-	MOV	DS,DI
-	MOV	AL,DS:WinTyp
-	MOV	DS,SI
-	CMP	AL,DS:WinTyp
-	JAE	Init51
-	MOV	DS,DI
-	XCHG	SI,DI
-Init51:	XOR	BX,BX
-	MOV	DH,ES:Lines
-	MOV	DL,80
-	MOV	CL,0
-	CMP	DS:ChgFlg,CL
-	JE	Init53
-Init52:	MOV	ES:BlocEr,1
-	CALL	SetPth
-	MOV	ES:BlocEr,0
-Init53:	CALL	PutPrm
-	XOR	AX,AX
-	CMP	DS:Visible,AL
-	JNZ	Init54
-	JMP	Init70
-Init54:	CALL	Panel
-	CMP	DS:ChgFlg,AL
-	JE	Init60
-	CALL	Window
-	CMP	DS:WinTyp,AL
-	PUSH	DS
-	PUSH	ES
-	POP	DS
-	POP	ES
-	JNE	Init55
-	PUSH	SI
-	PUSH	CX
-	MOV	SI,OFFSET DosPth
-	MOV	DI,OFFSET WinPath
-	CALL	StrLen
-	PUSH	SI
-	PUSH	DI
-	REPE	CMPSB
-	POP	DI
-	POP	SI
-	MOV	CX,LenPath
-	REP	MOVSB
-	POP	CX
-	POP	SI
-	MOV	DS:OldFlg,AL
-	JNE	Init55
-	MOV	DS:OldFlg,1
-Init55:	CMP	DS:PathEr,AL
-	PUSH	DS
-	PUSH	ES
-	POP	DS
-	POP	ES
-	JE	Init56
-	CALL	Init90
-	JMP	Init59
-Init56:	OR	CL,CL
-	JNE	Init57
-	CMP	ES:OldFlg,AL
-	JE	Init57
-	MOV	AL,1
-Init57:	CMP	DS:WinTyp,0
-	JNE	Init58
-	MOV	ES:BlocEr,1
-Init58:	CALL	ReDir
-	MOV	ES:BlocEr,0
-	JNC	Init60
-Init59:	MOV	AH,1
-	OR	CL,CL
-	JNE	Init60
-	MOV	CL,DS:WinPath[0]
-Init60:	CALL	PutPath
-	CALL	PutFls
-	OR	AH,AH
-	JE	Init62
-	CALL	Window
-	CMP	DS:WinTyp,0
-	JNE	Init70
-	MOV	AL,DS:WinPath[0]
-	CALL	ErrRdy
-	CMP	AL,0
-	JE	Init70
-	OR	CL,CL
-	JNE	Init61
-	MOV	CL,AL
-Init61:	SUB	AL,'A'
-	MOV	DL,AL
-	MOV	AH,0Eh
-	INT	21h
-	JMP	Init52
-Init62:	CMP	CL,DS:WinPath[0]
-	JNE	Init70
-	MOV	CL,0
-Init70:	CALL	InvWCB
-	MOV	AL,1
-	CMP	DS:Visible,0
-	JNE	Init71
-	JMP	Init80
-Init71:	CALL	Panel
-	MOV	AH,0
-	CMP	DS:ChgFlg,AH
-	JE	Init77
-	CALL	Window
-	CMP	DS:WinTyp,AH
-	JNE	Init72
-	CMP	CL,DS:WinPath[0]
-	JNE	Init74
-	MOV	DS:WinPath[3],AH
-	JMP	Init73
-Init72:	CMP	ES:PathEr,AH
-	JE	Init75
-Init73:	CALL	Init90
-	JMP	Init76
-Init74:	MOV	ES:BlocEr,1
-Init75:	CALL	ReDir
-	MOV	ES:BlocEr,0
-	JNC	Init77
-Init76:	MOV	AH,1
-Init77:	CALL	PutPath
-	CALL	PutFls
-	CMP	DS:WinTyp,0
-	JNE	Init80
-	OR	AH,AH
-	JE	Init80
-	CALL	Window
-	MOV	AL,DS:WinPath[0]
-	CALL	ErrRdy
-	CMP	AL,0
-	JE	Init80
-	MOV	SI,OFFSET WinPath[3]
-	MOV	BYTE PTR DS:[SI],0
-	MOV	CL,AL
-	MOV	DS:WinPath[0],AL
-	SUB	AL,'A'-1
-	MOV	DL,AL
-	CALL	Fantom
-	JC	Init78
-	MOV	AH,47h
-	MOV	ES:BlocEr,1
-	CALL	Intr21
-	MOV	ES:BlocEr,0
-	JC	Init78
-	MOV	CL,0
-Init78:	MOV	AL,0
-	JMP	Init71
-Init80:	MOV	DS,ES:WCBcrn
-	JMP	Func02
-
-Init90	PROC	NEAR
-	PUSH	DS
-	PUSH	AX
-	XOR	AX,AX
-	CMP	DS:WinTyp,AL
-	JNE	Init91
-	MOV	AX,OFFSET DskBuf
-	MOV	DS:EndBuf,AX
-	MOV	DS:EndFul,AX
-	MOV	DS:CurAdr,AX
-	MOV	DS:First,AX
-	JMP	Init93
-Init91:	CMP	DS:WinTyp,2
-	PUSH	ES
-	POP	DS
-	JNE	Init92
-	MOV	DS:Total,AX
-	MOV	DS:FreeDsk,AX
-	MOV	DS:ClstSiz,1
-	MOV	DS:Volume[0],AL
-	DEC	AX
-	MOV	DS:InfoLen,AX
-	JMP	Init93
-Init92:	JA	Init93			; ???
-	MOV	DI,OFFSET TreeBuf.TreList
-	PUSH	DI
-	PUSH	CX
-	MOV	CX,16
-	REP	STOSB
-	POP	CX
-	POP	DI
-	MOV	DS:[DI].DirName,'\'
-	MOV	DS:[DI].DirShift,1
-	MOV	DS:TreeBuf.TreeLen,1
-	MOV	AX,OFFSET TreeBuf.TreList
-	MOV	DS:TreFrst,AX
-	MOV	DS:TreAdr,AX
-Init93:	POP	AX
-	POP	DS
-	RET
-Init90	ENDP
-
-OutStr1	PROC	NEAR
-	PUSH	CS
-	POP	DS
-	MOV	AX,OFFSET OutStr
-	JMP	CallPSP
-OutStr1	ENDP
-
-;-------------------------------------------------------
-Func01:	CALL	Panel
-	CALL	PutPath
-	CALL	PutFls
-Func02:	XOR	BX,BX
-	MOV	DH,ES:Lines
-	MOV	DL,80
-Func03:	CALL	Window
-Func04:	XOR	AX,AX
-	CALL	PutMnu
-	PUSH	ES
-	POP	DS
-	MOV	DS:OneFile,AL
-	MOV	DS:FlagCD,AL
-	MOV	DS:MousEnt,AL
-	DEC	AX
-	MOV	DS:MousTim.Hi,AX
-Func05:	CALL	MakeIni
-	PUSH	SS
-	POP	ES
-	MOV	DI,OFFSET IniSave
-	CMP	WORD PTR ES:[DI],'VV'
-	JNE	Func06
-	PUSH	CX
-	MOV	AX,OFFSET [3].WinPath
-	MOV	CX,LenPath
-	PUSH	CX
-	CALL	Func15
-	POP	CX
-	MOV	AX,OFFSET [3+WCBini].WinPath
-	CALL	Func15
-	POP	CX
-	MOV	BX,OFFSET [3+2*WCBini].Active
-	MOV	AL,DS:[SI+BX]
-	MOV	ES:[DI+BX],AL
-	MOV	BX,OFFSET [3+2*WCBini].Ctrl_O
-	MOV	AL,DS:[SI+BX]
-	MOV	ES:[DI+BX],AL
-	PUSH	SI
-	PUSH	DI
-	PUSH	CX
-	DEC	CX
-	DEC	CX
-	REPE	CMPSB
-	POP	CX
-	POP	DI
-	POP	SI
-	JE	Func06
-	CMP	DS:AutoSav,0
-	JZ	Func06
-	PUSH	DS
-	POP	ES
-	CALL	HidCur
-	MOV	DS:BlocEr,1
-	CALL	SaveSet
-	MOV	DS:BlocEr,0
-Func06:	PUSH	SS
-	POP	ES
-	REP	MOVSB
-	PUSH	DS
-	POP	ES
-Func07:	CALL	Cursor1
-	MOV	DS,ES:WCBcrn
-	PUSH	DS
-	XOR	AX,AX
-	CMP	ES:AutoCD,AL
-	JZ	Func09
-	CMP	DS:WinTyp,1
-	JNE	Func09
-	CMP	DS:Visible,AL
-	JZ	Func09
-	PUSH	ES
-	POP	DS
-	MOV	DI,OFFSET DosPth
-	CALL	StrLen
-	MOV	SI,OFFSET CrnPath
-	REPE	CMPSB
-	JE	Func09
-	CMP	DS:FlagCD,AL
-	JZ	Func09
-	MOV	AH,2Ch
-	INT	21h
-	ADD	DL,DS:DelayTm[0]
-	CMP	DL,100
-	JB	Func08
-	SUB	DL,100
-	INC	DH
-Func08:	ADD	DH,DS:DelayTm[1]
-	CMP	DH,60
-	JB	Func10
-	SUB	DH,60
-	INC	CX
-	CMP	CL,60
-	JB	Func10
-	SUB	CL,60
-	INC	CH
-	CMP	CH,24
-	JB	Func10
-	MOV	CH,0
-	JMP	Func10
-Func09:	MOV	CX,0FFFFh
-Func10:	POP	DS
-	MOV	ES:AutoTim.Lo,CX
-	MOV	ES:AutoTim.Hi,DX
-	XOR	CX,CX
-	MOV	ES:HlpPage,CL
-	XCHG	CH,ES:MenuFl
-	MOV	AX,3C00h
-	OR	CH,CH
-	JNE	Func12
-	CALL	GetMous
-	JNZ	Func21
-	MOV	AL,0
-	MOV	ES:WinMous,AL
-	MOV	ES:MousEnt,AL
-	CMP	ES:TstEGA,AL
-	JNE	Func11
-	MOV	AL,9
-Func11:	CALL	Input
-	CMP	AH,0FCh
-	JE	Func20
-	CMP	DS:Visible,0
-	JZ	Func12
-	CMP	DS:WinTyp,1
-	JA	Func12
-	CMP	AL,0
-	JNE	Func12
-	XCHG	AL,AH
-	PUSH	ES
-	PUSH	CS
-	POP	ES
-	MOV	DI,OFFSET AltSr_T
-	MOV	CX,12+10+9+7
-	REPNE	SCASB
-	POP	ES
-	XCHG	AL,AH
-	JNE	Func12
-	JMP	F77_00
-Func12:	CMP	AH,0FCh
-	JE	Func20
-	CMP	ES:Quote,0
-	JNZ	Func14
-	MOV	SI,OFFSET FncTab
-	CALL	Case
-Func14:	JMP	F73_00
-
-Func15	PROC	NEAR
-	PUSH	SI
-	PUSH	DI
-	ADD	SI,AX
-	ADD	DI,AX
-	REP	MOVSB
-	POP	DI
-	POP	SI
-	RET
-Func15	ENDP
-
-Func20:	CALL	GetMous			; Mouse support
-Func21:	CALL	ClrKbd
-	CMP	ES:WinMous,0
-	JNZ	Func30
-	CMP	CX,2			; Panels on/off
-	JAE	Func25
-	MOV	BL,0
-Func22:	CALL	GetMous
-	JZ	Func24
-	MOV	AL,0
-	CMP	CX,2
-	JAE	Func23
-	MOV	AL,'þ'
-Func23:	CMP	AL,BL
-	JE	Func22
-	MOV	BL,AL
-	CALL	TypMous
-	JMP	Func22
-Func24:	MOV	AL,0
-	CALL	TypMous
-	OR	BL,BL
-	JE	Func35
-	JMP	F11_00
-
-Func25:	OR	CH,CH			; Pull down menu
-	JNE	Func26
-	JMP	F39_00
-Func26:	CALL	BegBX
-	CALL	SizDX
-	ADD	DH,BH
-	CMP	CH,DH
-	JAE	Func35
-
-	CMP	CL,40			; Change panel
-	JAE	Func27
-	MOV	DS,ES:WCB1seg
-	CMP	ES:Active,0
-	JE	Func30
-	JMP	Func28
-Func27:	MOV	DS,ES:WCB2seg
-	CMP	ES:Active,0
-	JNE	Func30
-Func28:	MOV	DS,ES:WCBcrn
-	JMP	F20_00
-
-Func30:	TEST	AL,3
-	JZ	Func35
-	CMP	DS:Visible,0
-	JZ	Func35
-	CMP	DS:WinTyp,2
-	JB	Func40
-	JNE	Func35
-	CALL	BegBX			; Edit 'dirinfo'
-	CALL	SizDX
-	ADD	BX,0B01h
-	SUB	DX,0C02h
-	CALL	InWind
-	JC	Func35
-	JMP	F34_10
-Func35:	JMP	Func07
-
-TmpMous	EQU	WORD PTR TmpBuf[0]
-
-Func40:	OR	ES:WinMous,1		; Move the cursor
-	MOV	ES:TmpMous,CX
-	PUSH	AX
-	CALL	AdrNum
-	POP	BP
-	CALL	BegBX
-	CMP	CL,BL
-	JB	Func35
-	PUSH	BX
-	ADD	BL,40
-	CMP	CL,BL
-	POP	BX
-	JAE	Func35
-	INC	BH
-	CMP	DS:WinTyp,0
-	JNE	Func41
-	INC	BH
-Func41:	SUB	CH,BH
-	JB	Func50
-	CMP	CH,AL
-	JAE	Func55
-	SUB	CL,BL			; Set cursor position
-	CMP	CL,39
-	JAE	Func35
-	MOV	BL,DS:WinTyp
-	OR	BL,DS:BrfFul
-	JNE	Func42
-	XCHG	AL,CL
-	CBW
-	MOV	BL,13
-	DIV	BL
-	XCHG	AH,CL
-	MUL	AH
-	ADD	CH,AL
-Func42:	OR	CL,CL
-	JE	Func35
-	MOV	AL,CH
-	CBW
-	ADD	AX,DI
-	MOV	SI,AX
-	CMP	SI,DX
-	JBE	Func43
-	MOV	SI,DX
-	JMP	Func45
-Func43:	TEST	BP,1
-	JNZ	Func60
-Func45:	JMP	F00_60
-
-Func50:	MOV	SI,DI			; Scroll up
-	JMP	F00_05
-
-Func55:	MOV	BL,DS:WinTyp		; Scroll down
-	OR	BL,DS:BrfFul
-	JNE	Func56
-	MOV	AH,3
-	MUL	AH
-Func56:	DEC	AX
-	MOV	SI,DI
-	ADD	SI,AX
-	CMP	SI,DX
-	JBE	Func57
-	MOV	SI,DX
-Func57:	JMP	F01_05
-
-Func60:	MOV	CX,ES:TmpMous		; Double click
-	CALL	BegBX
-	INC	BX
-	MOV	BH,CH
-	MOV	DX,126h
-	MOV	CH,0
-	MOV	AL,DS:WinTyp
-	OR	AL,DS:BrfFul
-	JNE	Func61
-	MOV	AL,CL
-	SUB	AL,BL
-	CBW
-	MOV	CL,13
-	DIV	CL
-	MUL	CL
-	ADD	BL,AL
-	MOV	DL,12
-Func61:	CALL	DoublMo
-	JC	Func45
-	JNE	Func62
-	JMP	Func04
-Func62:	MOV	AL,0
-	CALL	TypMous
-	JMP	F21_10
-
-	INCLUDE	VCFUNC.INC
-	INCLUDE	VCMENU.INC
-	INCLUDE	VCF1.INC
-	INCLUDE	VCCOPY.INC
-	INCLUDE	VCVIEW.INC
-	INCLUDE	VCEDIT.INC
-	INCLUDE	VCHELP.INC
-	INCLUDE	VCMEM.INC
-	INCLUDE	VCFIND.INC
-
-;------------------------ Exit -------------------------
-Exit:	CALL	RstVc1
-	CALL	Quit
-	MOV	BH,DS:DosLin
-	CALL	ClsLine
-	XOR	BX,BX
-	MOV	DH,DS:Lines
-	MOV	DL,80
-	CALL	Window
-	MOV	AL,0
-	CALL	CurMous
-	MOV	AH,DS:DosLin
-	DEC	AH
-	CALL	Cursor
-	MOV	AX,OFFSET Exit00
-	PUSH	SS
-	PUSH	AX
-	MOV	AL,0
-	RETF
-
-;------------------------ Quit -------------------------
-Quit	PROC	NEAR
-	PUSH	ES
-	POP	DS
-	MOV	BH,DS:Lines
-	DEC	BH
-	CMP	DS:KeyBar,0
-	JE	Quit01
-	CALL	ClsLine
-Quit01:	MOV	DH,BH
-	XOR	BX,BX
-	MOV	DL,80
-	CALL	ResUser
-	RET
-Quit	ENDP
-
-;--------------- Restore and Hook vectots --------------
-RestVct	PROC	NEAR
-	LDS	DX,ES:ErrVct
-	MOV	AX,2524h
-	INT	21h
-RstVc1:	LDS	DX,ES:BrkVct
-	MOV	AX,251Bh
-	INT	21h
-	RET
-RestVct	ENDP
-
-HookVct	PROC	NEAR
-	PUSH	DS
-	MOV	AX,3524h
-	INT	21h
-	MOV	DS:ErrVct.Offs,BX
-	MOV	DS:ErrVct.Segm,ES
-	MOV	AX,351Bh
-	INT	21h
-	MOV	DS:BrkVct.Offs,BX
-	MOV	DS:BrkVct.Segm,ES
-	PUSH	CS
-	POP	DS
-	MOV	DX,OFFSET FatErr
-	MOV	AX,2524h
-	INT	21h
-	PUSH	SS
-	POP	DS
-	MOV	DX,OFFSET CtrlC
-	MOV	AX,251Bh
-	INT	21h
-	POP	ES
-	RET
-HookVct	ENDP
-
-;--------------------- Fatal error ---------------------
-	.CONST
-Err_S	DB	' Error ',0
-OnDr_S	DB	'on drive A',0
-OnDv_S	DB	'on device '
-Errs_S	DB	'Attempt to write on write-protected disk.',0
-	DB	'Unknown disk drive.',0
-	DB	'Drive or device not ready.',0
-	DB	'Unknown command.',0
-	DB	'Data error.',0
-	DB	'Bad request.',0
-	DB	'Seek error.',0
-	DB	'Non-DOS disk.',0
-	DB	'Sector not found.',0
-	DB	'Printer out of paper.',0
-	DB	'Write fault.',0
-	DB	'Read fault.',0
-	DB	'General failure.',0
-	DB	'Sharing violation.',0
-	DB	'Lock violation.',0
-	DB	'Invalid disk change.',0
-	DB	'FCB unavailable.',0
-	DB	'Sharing buffer overflow.',0
-	DB	'Code page mismatch.',0
-	DB	'Out of input.',0
-	DB	'Insufficient disk space.',0
-	DB	'Unknown error.',0
-FatEr_S	DB	'File allocation table bad.',0
-RtAb_S	DB	' Retry   Abort ',0
-Ok_S	DB	' Ok ',0
-Var_S	DB	'^V',0
-Inc_S	DB	'^I',0
-
-	.DATA
-RtAb_D	DB	7, 0
-	DB	7, 8
-	DB	0
-FtEr1_P	DB	Err_C, ErInv_C, ErInv_C, 0
-	DB	4, 1
-	DW	ErrBuf1
-	DW	TmpErr+1
-	DB	0, 70
-	DW	Err_S
-	DW	Var_S
-	DW	Inc_S
-	DW	RtAb_S
-FtEr2_P	DB	Err_C, ErInv_C, ErInv_C, 0
-	DB	4, 1
-	DW	ErrBuf1
-	DW	TmpErr+1
-	DB	0, 70
-	DW	Err_S
-	DW	Var_S
-	DW	Inc_S
-	DW	Ok_S
-FtEr1_B	BOXHD	< FtEr1_P, 928h, 0, 2, 0FFh, 0FFh, 7>
-	BOXMN	< 4, 0,0,0,0, 420h, TmpErr, RtAb_D>
-	DB	0
-FtEr2_B	BOXHD	< FtEr2_P, 928h, 0, 2, 0FFh, 0FFh, 7>
-	BOXMN	< 4, 0,0,0,0, 426h, TmpErr, OkMn_D>
-	DB	0
-OkMn_D	DB	4, 0
-	DB	0
-SecDat	DW	0
-
-	.CODE
-FatErr:	PUSH	DS
-	PUSH	ES
-	PUSH	BP
-	PUSH	SI
-	PUSH	DI
-	PUSH	DX
-	PUSH	CX
-	PUSH	BX
-	CLD
-	MOV	DS,CS:SecDat
-	PUSH	DS
-	POP	ES
-	MOV	BL,DS:ErrDat
-	OR	BL,DS:BlocEr
-	JZ	FtErr1
-	MOV	AL,3
-	JMP	FtErr9
-FtErr1:	PUSH	AX
-	PUSH	ES
-	PUSH	DI
-	MOV	DS,BP
-	MOV	BX,SI
-	TEST	BYTE PTR DS:[BX+5],80h
-	PUSH	CS
-	POP	DS
-	MOV	DI,OFFSET TmpErr+1
-	MOV	SI,OFFSET Err_S+1
-	MOV	CX,6
-	REP	MOVSB
-	JNZ	FtErr2
-	MOV	SI,OFFSET OnDr_S
-	MOV	CL,11
-	REP	MOVSB
-	ADD	ES:[DI-2],AL
-	TEST	AH,80h
-	JZ	FtErr3
-	POP	DI
-	MOV	DI,OFFSET FatEr_S
-	XOR	AX,AX
-	JMP	FtErr5
-FtErr2:	MOV	SI,OFFSET OnDv_S
-	MOV	CL,10
-	REP	MOVSB
-	MOV	DS,BP
-	LEA	SI,[BX+10]
-	MOV	CL,8
-	PUSH	DI
-	PUSH	CX
-	REP	MOVSB
-	MOV	AL,' '
-	STOSB
-	POP	CX
-	POP	DI
-	INC	CX
-	REPNE	SCASB
-	DEC	DI
-	MOV	AX,':'
-	STOSW
-FtErr3:	PUSH	CS
-	POP	ES
-	POP	CX
-	XOR	AX,AX
-	MOV	DI,OFFSET Errs_S
-	JCXZ	FtErr5
-	CMP	CX,15h
-	JB	FtErr4
-	MOV	CX,15h
-FtErr4:	PUSH	CX
-	MOV	CL,80
-	REPNE	SCASB
-	POP	CX
-	LOOP	FtErr4
-FtErr5:	POP	ES
-	POP	CX
-	PUSH	ES
-	POP	DS
-	XOR	BX,BX
-	XCHG	BL,DS:Clock
-	XCHG	BH,DS:BlDelay
-	MOV	CL,DS:HlpPage
-	DEC	AX
-	MOV	DS:AutoTim.Lo,AX
-	MOV	BP,OFFSET FtEr1_B
-	TEST	CH,10h
-	JNZ	FtErr6
-	MOV	BP,OFFSET FtEr2_B
-FtErr6:	MOV	DX,DI
-	CALL	Dialog
-	TEST	CH,10h
-	JZ	FtErr7
-	CMP	AL,0
-	MOV	AL,1
-	JE	FtErr8
-FtErr7:	MOV	AL,3
-FtErr8:	MOV	DS:Clock,BL
-	MOV	DS:BlDelay,BH
-	MOV	DS:HlpPage,CL
-	CMP	AL,1
-	JE	FtErr9
-	MOV	DS:ErrDat,1
-FtErr9:	CBW
-	POP	BX
-	POP	CX
-	POP	DX
-	POP	DI
-	POP	SI
-	POP	BP
-	POP	ES
-	POP	DS
-	IRET
-
-;-------------------- Not ready error ------------------
-;			   AL - Drive letter
-;	Return:		   AL - Drive letter
-	.CONST
-NoRd1_S	DB	"Can't read the disk in drive ^V:",0
-NoRd2_S	DB	"Press ENTER to try again, ESC to abort,",0
-NoRd3_S	DB	"or enter a different drive letter here ^r^V^r:",0
-	.DATA
-NoRd_P	DB	Err_C, ErInv_C, 0, 0
-	DB	4, 1
-	DW	ErrBuf
-	DW	TmpErr+1
-	DB	0, 55
-	DW	Err_S
-	DW	NoRd1_S
-	DW	NoRd2_S
-	DW	NoRd3_S
-Ready_T	DW	001Bh, ErRdy6
-	DW	4400h, ErRdy6
-	DW	000Dh, ErRdy7
-	DW	0
-
-	.CODE
-ErrRdy	PROC	NEAR
-	PUSH	DS
-	PUSH	BP
-	PUSH	SI
-	PUSH	DI
-	PUSH	DX
-	PUSH	CX
-	PUSH	BX
-	PUSH	AX
-	PUSH	ES
-	POP	DS
-	CBW
-	MOV	WORD PTR DS:[TmpErr+1],AX
-	MOV	CL,AL
-	MOV	AL,2
-	CALL	PutKey
-	MOV	BP,OFFSET NoRd_P
-	MOV	BX,528h
-	CALL	DialBox
-	CALL	Window
-	PUSH	SI
-	LEA	AX,[BX+42Ch]
-	CALL	Cursor
-	CALL	ClrKbd
-	CALL	Beep
-	MOV	DS:HlpPage,0FFh
-	CALL	BasAdr
-	ADD	DI,2*364
-ErRdy1:	MOV	AL,2
-	CALL	Input
-	CMP	AH,0FCh
-	JE	ErRdy2
-	MOV	SI,OFFSET Ready_T
-	CALL	Case
-	CMP	AL,80h
-	JAE	ErRdy1
-	CALL	UpCase
-	CMP	AL,'A'
-	JB	ErRdy1
-	CMP	AL,'Z'
-	JA	ErRdy1
-	CALL	TstDrv
-	JNZ	ErRdy1
-	MOV	DS:[DI],AL
-	MOV	CL,AL
-	PUSH	DX
-	PUSH	BX
-	ADD	BX,42Ch
-	MOV	DX,101h
-	CALL	Window
-	POP	BX
-	POP	DX
-	JMP	ErRdy1
-ErRdy2:	PUSH	CX
-	XOR	SI,SI
-ErRdy3:	CALL	GetMous
-	JZ	ErRdy5
-	MOV	BP,CX
-	MOV	AH,0
-	CMP	AL,1
-	JE	ErRdy4
-	MOV	AH,'û'
-	CMP	AL,2
-	JE	ErRdy4
-	MOV	AH,'x'
-ErRdy4:	MOV	CX,SI
-	MOV	SI,AX
-	CMP	AH,CH
-	JE	ErRdy3
-	MOV	AL,AH
-	CALL	TypMous
-	JMP	ErRdy3
-ErRdy5:	POP	CX
-	MOV	AL,0
-	CALL	TypMous
-	MOV	AX,SI
-	CMP	AL,2
-	JE	ErRdy7
-	CMP	AL,1
-	JNE	ErRdy6
-	PUSH	DX
-	PUSH	CX
-	MOV	CX,BP
-	SUB	DX,102h
-	CALL	InWind
-	POP	CX
-	POP	DX
-	JNC	ErRdy1
-ErRdy6:	MOV	CL,0
-ErRdy7:	CALL	HidCur
-	POP	SI
-	CALL	ResWin
-	CALL	Window
-	MOV	BL,CL
-	SUB	BL,'A'-1
-	MOV	AX,440Fh
-	INT	21h
-	POP	AX
-	MOV	AL,CL
-	POP	BX
-	POP	CX
-	POP	DX
-	POP	DI
-	POP	SI
-	POP	BP
-	POP	DS
-	RET
-ErrRdy	ENDP
-
-MainPth	PROC	NEAR
-	MOV	SI,OFFSET NcEnv
-	MOV	CX,3
-MnPth0:	PUSH	DS
-	PUSH	DI
-	PUSH	CS
-	POP	DS
-	XOR	DI,DI
-	MOV	AL,0
-MnPth1:	CMP	AL,ES:[DI]
-	JE	MnPth2
-	PUSH	DI
-	PUSH	SI
-	PUSH	CX
-	REPE	CMPSB
-	POP	CX
-	POP	SI
-	POP	DI
-	JE	MnPth3
-	PUSH	CX
-	MOV	CH,0FFh
-	REPNE	SCASB
-	POP	CX
-	JMP	MnPth1
-MnPth2:	LEA	SI,[DI+3]
-	PUSH	ES
-	POP	DS
-	POP	DI
-	POP	ES
-	CMP	DI,OFFSET TempDir
-	JNE	MnPth9
-	PUSH	ES
-	POP	DS
-	MOV	SI,OFFSET NcPath
-MnPth9:	MOV	CX,LenPath
-	PUSH	DI
-	PUSH	CX
-	REP	MOVSB
-	POP	CX
-	POP	SI
-	PUSH	ES
-	POP	DS
-	CALL	CutPath
-	MOV	DI,SI
-	JMP	MnPth4
-MnPth3:	MOV	SI,DI
-	ADD	SI,CX
-	PUSH	ES
-	POP	DS
-	POP	DI
-	POP	ES
-	MOV	CX,LenPath-2
-	CALL	MvzLine
-	CALL	AddFile
-MnPth4:	PUSH	ES
-	POP	DS
-	MOV	BYTE PTR DS:[DI],0
-	RET
-MainPth	ENDP
-
-ReadOne	PROC	NEAR
-	PUSH	CX
-	PUSH	CS
-	POP	DS
-	MOV	CX,13
-	REP	MOVSB
-	PUSH	ES
-	POP	DS
-	MOV	AX,3D20h
-	INT	21h
-	POP	CX
-	JC	RdOne1
-	MOV	BX,AX
-	MOV	DX,BP
-	MOV	AH,3Fh
-	INT	21h
-	PUSHF
-	PUSH	AX
-	MOV	AH,3Eh
-	INT	21h
-	POP	AX
-	POP	DX
-	JC	RdOne1
-	PUSH	DX
-	POPF
-RdOne1:	RET
-ReadOne	ENDP
-
-Expand	PROC	NEAR
-	XOR	DI,DI
-	MOV	CX,WCBsave
-	REP	MOVSB
-	MOV	DI,OFFSET DskBuf
-	MOV	AX,ES:EndBuf
-	SUB	AX,DI
-	XOR	DX,DX
-	MOV	CX,SIZE FilEnt
-	DIV	CX
-	MOV	CX,AX
-	JCXZ	Expnd2
-Expnd1:	PUSH	DI
-	PUSH	CX
-	MOV	CX,12
-	REP	MOVSB
-	MOV	AL,0
-	STOSB
-	MOVSB
-	POP	CX
-	POP	DI
-	ADD	DI,SIZE FilEnt
-	LOOP	Expnd1
-Expnd2:	RET
-Expand	ENDP
-
-	INCLUDE	VCSUB1.INC
-	INCLUDE	VCSUB2.INC
-	INCLUDE	VCSUB3.INC
-
-	.CONST
-Last:
-
-	END
+;---------------------------------------------------------------
+;		   Idea:	15.05.1991
+;		  Begin:	16.05.1991
+;		Version:	16.07.2000
+;---------------------------------------------------------------
+
+		.MODEL	Tiny,C
+		.CODE
+Zero:		.STARTUP
+		LOCALS	@@
+		JUMPS
+		DB	'RESIDENT',10,13
+		JMP	Init00
+
+HeaderBuffer	EQU	 WORD PTR [5Ch]+0
+OvlOffset	EQU	DWORD PTR [5Ch]+0
+Vect21EMS	EQU	DWORD PTR [5Ch]+0
+Vect27EMS	EQU	DWORD PTR [5Ch]+4
+DataHandleEMS	EQU	 WORD PTR [5Ch]+8
+CodeHandleEMS	EQU	 WORD PTR [5Ch]+10
+PageFrame	EQU	 WORD PTR [5Ch]+12
+BreakProc	EQU	 BYTE PTR [5Ch]+14
+ProcsEMS	EQU	 WORD PTR [5Ch]+15
+
+		INCLUDE	VCDATA.INC
+
+StackPoint	DW	0
+StartMain	DD	0
+RelocPoint	DW	0
+CodeSegLength	DW	0
+CodeLength	DW	0
+DataLength	DW	0
+DataPoint	DW	0
+DataHandle	DW	0
+CodeHandle	DW	0
+ControlXMS	DD	0
+Vect22		DD	0
+
+rBatAdr		DW	0
+rComSpec	DW	0		; Offset of COMSPEC= in env seg
+rOvlName	DW	0		; Offset of this program name in env seg
+rOvlLength	DW	0		; Length of this program name in env seg
+rBreakFlag	DB	0
+rExecType	DB	0
+rPrompt		DB	0
+rLoadFlag	DB	0
+rChkTSR		DB	0
+rLocation	DB	0FFh
+rEPB		DW	0, 0, 0, 5Ch, 0, 6Ch, 0
+
+CallTable	LABEL
+Exec21		DW	0
+Exec2E		DW	0
+LoadNextCmd	DW	0
+LoadOverlay	DW	0
+DoExit		DW	EmptyProc
+NumCalls	=	$ - CallTable
+
+;---------------------------------------------------------------
+		.DATA?
+TmpMainPath	DB	LenPath+12 DUP(?)	; Path of the home directory
+TmpOvlName	EQU	TmpMainPath		; Path and name of ovl file
+TmpOvlBuffer	EQU	TmpMainPath		; Buffer for loading overlay
+TmpPath		DB	LenPath+12 DUP(?)	; Path and name of swap file
+TmpCode		DW	?			; Code segment for overlay
+TmpData		DAT	?			; Initial copy of ComnIni, WCBs
+TmpExt		LABEL
+Last		LABEL
+
+;---------------------------------------------------------------
+		.CONST
+		DB	13,10,13,10,'TEXT',13,10
+Comspec		DB	'COMSPEC='
+Comspec_L	=	$ - Comspec
+VcEnv		DB	'VC='
+VcEnv_L		=	$ - VcEnv
+VcTmpEnv	DB	'VC'
+TempEnv		DB	'TEMP='
+VcTmpEnv_L	=	$ - VcTmpEnv
+TempEnv_L	=	$ - TempEnv
+Init_F		DB	'VC.INI',0
+Ext_F		DB	'VC.EXT',0
+Arch_F		DB	'VCARCH.EXT',0
+Filter_F	DB	'VCFILTER.EXT',0
+Swap_F		DB	'VCSWAP.000',0
+Mask_S		DB	'\*.*',0,0
+Title_S		DB	'The ',PrgName,', Version ',VcVersion,13,10
+		DB	'Copyright (C) 1991-2000 Vsevolod V. Volkov'
+		IFDEF	OFFICIAL
+		DB	13,10
+		DB	13,10, 'THIS IS ONLY A TEST VERSION'
+		DB	13,10, 'AUTHOR DOES NOT WARRANTY ANYTHING'
+		ENDIF
+		DB	13,10, '$'
+Version_S	DB	13,10, 'This program requires DOS 3.20 or later.'
+		DB	13,10, 0
+NoIni_S		DB	13,10, 'Can not read the setup file: ',0
+BadIni_S	DB	13,10, 'Incorrect data in the setup file: ',0
+ErrIni_S	DB	13,10, 'Use Shift-F9 to create a new setup file.'
+		DB	13,10
+Empty_S		DB	0
+DefSwitches	DB	'/C',0,0			; Switches
+DefDescr	DB	'descript.ion;files.bbs',0,0	; DescrFiles
+DefDirInfo	DB	'dirinfo;file_id.diz;readme;'	; DirInfoFiles
+		DB	'read.me;readme.txt;readme.*',0,0
+
+;----------------------- Default settings ----------------------
+		.DATA
+		DB	13,10,13,10,'DATA',13,10
+DefInit		DB	07h,07h,1Bh,07h,07h,07h	;  0 - Main windows
+		DB	07h,07h,1Ah,07h,07h,07h	;  1 - Directories
+		DB	70h,70h,30h,70h,70h,70h	;  2 - Cursor
+		DB	0Fh,0Fh,1Eh,0Fh,0Fh,0Fh	;  3 - Selected files
+		DB	7Fh,09h,3Eh,09h,70h,70h	;  4 - Cursor for selected files
+		DB	0Fh,0Fh,1Eh,0Fh,0Fh,0Fh	;  5 - "Name   Size ..."
+		DB	07h,07h,07h,07h,07h,07h	;  6 - Key bar numbers
+		DB	70h,70h,30h,70h,70h,70h	;  7 - Key bar titles
+		DB	70h,70h,30h,70h,70h,70h	;  8 - Menu bar
+		DB	0Fh,0Fh,0Fh,0Fh,0Fh,0Fh	;  9 - Menu bar cursor
+		DB	70h,70h,30h,70h,70h,70h	; 10 - Menu box border
+		DB	70h,70h,3Fh,70h,70h,70h	; 11 - Menu box text
+		DB	7Fh,70h,3Eh,70h,70h,70h	; 12 - Menu box high letters
+		DB	07h,0Fh,0Fh,0Fh,0Fh,0Fh	; 13 - Menu box text cursor
+		DB	0Fh,0Fh,0Eh,0Fh,0Fh,0Fh	; 14 - Menu box high letters cursor
+		DB	70h,70h,30h,70h,70h,70h	; 15 - Menu box dark lines
+		DB	70h,70h,33h,70h,70h,70h	; 16 - Menu box dark lines '-'
+		DB	07h,07h,70h,07h,07h,07h	; 17 - Function box
+		DB	0Fh,0Fh,7Eh,0Fh,0Fh,0Fh	; 18 - Function box bright
+		DB	70h,70h,30h,70h,70h,70h	; 19 - Function box cursor
+		DB	07h,07h,3Fh,07h,07h,07h	; 20 - Configuration window
+		DB	70h,70h,0Fh,70h,70h,70h	; 21 - Configuration cursor
+		DB	0Fh,0Fh,3Eh,0Fh,0Fh,0Fh	; 22 - Configuration window bright
+		DB	7Fh,09h,0Eh,09h,70h,70h	; 23 - Configuration cursor bright
+		DB	70h,70h,3Fh,70h,70h,70h	; 24 - History window
+		DB	07h,07h,0Fh,07h,07h,07h	; 25 - History cursor
+		DB	7Fh,70h,3Eh,70h,70h,70h	; 26 - History bright
+		DB	07h,07h,13h,07h,07h,07h	; 27 - Menu help border
+		DB	70h,70h,30h,70h,70h,70h	; 28 - Menu help window
+		DB	07h,07h,30h,07h,07h,07h	; 29 - Help window
+		DB	0Fh,0Fh,3Fh,0Fh,0Fh,0Fh	; 30 - Help window bold
+		DB	70h,70h,0Fh,70h,70h,70h	; 31 - Help reversive
+		DB	0Fh,09h,3Eh,09h,0Fh,0Fh	; 32 - Help underline
+		DB	07h,07h,4Fh,07h,07h,07h	; 33 - Error windows
+		DB	70h,70h,70h,70h,70h,70h	; 34 - Error window cursor
+		DB	0Fh,0Fh,4Eh,0Fh,0Fh,0Fh	; 35 - Error window bright
+		DB	70h,70h,30h,70h,70h,70h	; 36 - Clock
+		DB	0Fh,0Fh,1Eh,0Fh,0Fh,0Fh	; 37 - Arrows in view/edit
+		DB	07h,07h,0Bh,07h,07h,07h	; 38 - Screen blank
+		DB	0Fh,0Fh,0Fh,0Fh,0Fh,0Fh	; 39 - Screen blank light stars
+		DB	02h,02h,01h,02h,00h,00h	; 40 - Shadow flag
+		DB	02h,02h,02h,02h,02h,02h	; 41 - Blink / High background / None
+		DB	1			; FulScr
+		DB	0A7h			; PanelSize
+		DB	0			; MenuVs
+		DB	1			; KeyBar
+		DB	1			; Prompt
+		DB	1			; InsDwn
+		DB	1			; InsDirSize
+		DB	0			; AutoMnu
+		DB	1			; MiniSta
+		DB	0			; Clock
+		DB	1			; AutoCD
+		DB	1			; AutoSav
+		DB	1			; ColTyp
+		DB	5			; BlDelay
+		DB	1			; LoadFl
+		DB	1			; UseSwap
+		DB	1			; UseEMS
+		DB	1			; UseXMS
+		DB	1			; UnSlct
+		DB	1			; ErrSnd
+		DB	0			; LftMous
+		DB	0			; MousRes
+		DB	1			; ColorDirs
+		DB	1			; ZoomWin
+		DB	3			; ZoomStages
+		DB	1			; AltBar
+		DB	1			; EscBar
+		DB	0			; ExecTyp
+		DB	0			; AutoSiz
+		DB	1			; HidDirs
+		DB	1			; QuitAck
+		DB	2			; SnowMod
+		DB	1			; AltView
+		DB	1			; AltEdit
+		DB	1			; ClrBuf
+		DB	1			; Active
+		DB	0			; Ctrl_O
+		DB	0			; ChkTSR
+		DB	0			; IncDirs
+		DB	1			; DescrProcess
+		DB	1			; DescrCreate
+		DB	1			; DescrEmpty
+		DB	1			; DescrDel
+		DB	1			; ChkTarget
+		DB	1			; ClearRO
+		DB	1			; CopyEAs
+		DB	1			; ConvCase
+		DB	1			; DriveB
+		DB	1			; TreeInRoot
+		DB	1			; TreeInHome
+		DB	0			; SrchCase
+		DB	0			; NumbSort
+		DB	MiliSec, Sec		; DelayTm
+		DB	'úù'			; StarTab
+		DB	'É»ÍÈ¼ÍººÇ¶ÄÑ³ÁÏ'	; Borders
+		DB	'Ú¿ÄÀÙÄ³³Ä'		; MenuBords
+		DB	1Bh,1Ah			; Scrolls
+		DB	'°²'			; ScrollBars
+		DB	'°Û'			; ProgressBars
+		DB	'ûxþ'		; Pointers
+		DB	'°ÞÛ'			; FileMarks
+		DB	'û'			; OnItem
+		DW	LenBat			; LenCmdLn
+		DW	LenHist			; LenHistory
+		DW	MinFls			; MinFiles
+		DB	MaxProg			; MaxTSRs
+DefWCB		DB	0			; WinTyp
+		DB	0			; BrfFul
+		DB	0			; LongNames
+		DB	12			; NameWidth
+		DB	1			; Visible
+		DB	37h			; FiltAttr
+		DB	0			; MasTyp
+		DB	4			; SortTyp
+		DB	0			; SortRev
+		DB	1			; ShowSize
+		DB	1			; ShowRatio
+		DB	1			; ShowDate
+		DB	1			; ShowTime
+		DB	0			; Ctrl_L
+		DB	0, 0			; DskMas
+
+;----------------------- Begin of program ----------------------
+		.CODE
+OvlPrm		DB	OvlPrm_L-2, 0, VcID
+OvlPrmPoint	DW	StartMain, 0
+		DB	13
+OvlPrm_L	=	$ - OvlPrm
+OvlExt_F	DB	'OVL',0
+Command_S	DB	'command processor', 0
+RunErr_S	DB	'There is not enough memory to run this command', 13,10,0
+BadFile_S	DB	13,10, "Bad or missing ", 0
+Retry_S		DB	13,10, "Press ENTER to try again or ESC to abort", 13,10,0
+MemoryErr_S	DB	13,10, "Program too big to fit in memory"
+CrLf_S		DB	13,10, 0
+
+;---------------------- Execute commands -----------------------
+Exec00:		MOV	DS:rExecType,BL
+		MOV	DS:rPrompt,BH
+		MOV	DS:rLoadFlag,DL
+		MOV	DS:rBatAdr,SI
+		MOV	DS:DataLength,CX
+		OR	AH,AH			; Unload VC
+		JZ	Exec01
+		CALL	GetStat
+		MOV	AH,49h
+		INT	21h
+		CALL	SetStat
+Exec01:		OR	DH,DH			; Fixing DR-DOS INT 2Eh bug
+		JE	Exec02
+		MOV	SI,80h
+		MOV	DL,2
+		MOV	AX,0D3Ah
+		MOV	DS:[SI+0],DX
+		MOV	DS:[SI+2],AX
+		CALL	CS:Exec2E
+Exec02:		PUSH	DS
+		POP	ES
+		MOV	DS:rEPB.CmdLine.Offs,80h
+Exec03:		CLD
+		MOV	DI,81h			; Get next command
+		MOV	CX,LenCmdLine+1
+		PUSH	DI
+		PUSH	CX
+		CALL	DS:LoadNextCmd
+		POP	CX
+		POP	DI
+		MOV	AL,0
+		SCASB
+		JE	Exec09
+		REPNE	SCASB
+		MOV	BYTE PTR DS:[DI-1],13
+		LEA	AX,[DI-81h]
+		ADD	DS:rBatAdr,AX
+		DEC	AX
+		MOV	SI,80h
+		MOV	DS:[SI],AL
+		MOV	DL,DS:rBreakFlag
+		MOV	AX,3301h
+		INT	21h
+		CMP	DS:rExecType,0
+		JNZ	Exec04
+		CALL	CS:Exec2E		; Run INT 2Eh
+		CALL	SetBreak
+		PUSH	DS
+		POP	ES
+		JMP	Exec06
+Exec04:		MOV	DI,OFFSET Command_S	; Run COMMAND /C ...
+		MOV	DX,DS:rComSpec
+		OR	DX,DX
+		JE	Exec05
+		MOV	DI,DX
+		MOV	DS,DS:[2Ch]
+		MOV	BX,OFFSET rEPB
+		CALL	CS:Exec21
+		CALL	SetBreak
+		JNC	Exec06
+		CMP	AX,3
+		JBE	Exec05
+		MOV	DX,OFFSET RunErr_S
+		CALL	OutErr
+		JMP	Exec09
+Exec05:		CALL	NotFound
+		PUSH	ES
+		POP	DS
+		JNC	Exec04
+		JMP	Exec09
+Exec06:		PUSH	ES			; Continue ?
+		POP	DS
+		MOV	DI,81h
+		MOV	CX,1
+		CALL	DS:LoadNextCmd
+		MOV	AL,DS:[81h]
+		CMP	AL,0
+		JE	Exec09
+		CMP	AL,'@'
+		JNE	Exec07
+		INC	DS:rBatAdr
+		JMP	Exec03
+Exec07:		MOV	DI,80h			; Output prompt
+		PUSH	DI
+		MOV	AX,0A0Dh
+		STOSW
+		MOV	AH,19h
+		INT	21h
+		MOV	DL,AL
+		INC	DX
+		ADD	AL,'A'
+		STOSB
+		CMP	DS:rPrompt,0
+		JE	Exec08
+		MOV	AX,'\:'
+		STOSW
+		MOV	SI,DI
+		MOV	AH,47h
+		INT	21h
+		MOV	CH,0FFh
+		MOV	AL,0
+		REPNE	SCASB
+		DEC	DI
+Exec08:		MOV	AX,'>'
+		STOSW
+		POP	DX
+		CALL	OutStd
+		MOV	DI,81h
+		MOV	CX,LenCmdLine+1
+		PUSH	DI
+		CALL	DS:LoadNextCmd
+		POP	DX
+		ADD	DL,DS:rExecType
+		CALL	OutStd
+		MOV	DX,OFFSET CrLf_S
+		CALL	OutStd
+		JMP	Exec03
+Exec09:		PUSH	ES			; Load VC
+		POP	DS
+		CMP	DS:rLoadFlag,0
+		JZ	Exec10
+		MOV	DS:StartMain.Segm,0
+		CALL	GetStat
+		PUSH	BP
+		CALL	DS:LoadOverlay
+		POP	BP
+		CALL	SetStat
+		JC	ChkError
+		CMP	DS:StartMain.Segm,0
+		JE	OutError
+Exec10:		MOV	AL,DS:rLocation
+		MOV	SI,DS:DataPoint
+		MOV	CX,DS:DataLength
+		MOV	DX,DS:DataHandle
+		CALL	DS:StartMain
+		PUSH	CS
+		POP	DS
+		JNC	Exec00
+ChkError:	CMP	AL,0FFh
+		JNZ	Exit00
+OutError:	MOV	DX,OFFSET MemoryErr_S
+		CALL	OutErr
+		MOV	AL,Alloc_E
+
+Exit00:		MOV	CX,CS:Vect22.Offs	; Exit
+		MOV	SS:[0Ah].Offs,CX
+		XOR	CX,CX
+		XCHG	CX,CS:Vect22.Segm
+		MOV	SS:[0Ah].Segm,CX
+Exit01:		PUSH	AX
+		CMP	CS:rChkTSR,0
+		JZ	Exit04
+		MOV	CX,CS:Counter
+		JCXZ	Exit03
+Exit02:		MOV	SI,CS:Counter
+		SHL	SI,1
+		MOV	DS,CS:PrgList[SI-2]
+		CALL	Release
+		LOOP	Exit02
+Exit03:		LDS	DX,CS:Vect21
+		CALL	SetVect21
+		LDS	DX,CS:Vect27
+		MOV	AX,2527h
+		INT	21h
+Exit04:		CALL	CS:DoExit
+		MOV	DL,CS:rBreakFlag
+		MOV	AX,3301h
+		INT	21h
+		POP	AX
+		CMP	CS:Vect22.Segm,0
+		JNE	Exit05
+		MOV	AH,4Ch
+		INT	21h
+Exit05:		JMP	CS:Vect22
+
+;---------------------------------------------------------------
+;	Output to error & check for retry
+;		DS:DI - string
+;	Return:	   CY - if abort
+;---------------------------------------------------------------
+NotFound	PROC	NEAR
+		PUSH	DS
+		PUSH	CS
+		POP	DS
+		MOV	DX,OFFSET BadFile_S
+		CALL	OutErr
+		POP	DS
+		MOV	DX,DI
+		CALL	OutErr
+		PUSH	DS
+		MOV	DX,OFFSET Retry_S
+		PUSH	CS
+		POP	DS
+		CALL	OutErr
+		POP	DS
+  @@Retry:	MOV	AH,7
+		INT	21h
+		CMP	AL,0
+		JNE	@@Enter
+		MOV	AH,7
+		INT	21h
+		JMP	@@Retry
+  @@Enter:	CMP	AL,0Dh
+		JE	@@Exit
+		CMP	AL,1Bh
+		JNE	@@Retry
+		STC
+  @@Exit:	RET
+NotFound	ENDP
+
+;---------------------------------------------------------------
+;	Output to StdError
+;		DS:DX - string
+;---------------------------------------------------------------
+OutStd		PROC	NEAR
+		MOV	BX,1
+		JMP	OutDev
+OutStd		ENDP
+
+OutErr		PROC	NEAR
+		MOV	BX,2
+OutDev:		PUSH	CX
+		PUSH	SI
+		MOV	SI,DX
+		MOV	CX,0FFFFh
+  @@Length:	INC	CX
+		LODSB
+		CMP	AL,0
+		JNE	@@Length
+		POP	SI
+		MOV	AH,40h
+		INT	21h
+		POP	CX
+EmptyProc:	RET
+OutErr		ENDP
+
+;---------------------------------------------------------------
+;	Save break flag & Disable break
+;	Return:	   DL - break flag
+;---------------------------------------------------------------
+SetBreak	PROC	NEAR
+		USES	AX,DS
+		PUSHF
+		MOV	AX,3300h
+		INT	21h
+		MOV	CS:rBreakFlag,DL
+		MOV	DL,0
+		MOV	AX,3301h
+		INT	21h
+		PUSH	SS
+		POP	DS
+		MOV	DX,OFFSET BreakProc
+		MOV	AX,2523h
+		INT	21h
+		POPF
+		RET
+SetBreak	ENDP
+
+;---------------------------------------------------------------
+;	Get allocation strategy & link state
+;	Return:	   BP - allocation strategy & link state
+;---------------------------------------------------------------
+GetStat		PROC	NEAR
+		MOV	CX,0FFFFh
+		MOV	AX,5802h
+		INT	21h
+		JC	@@Exit
+		MOV	CL,AL
+		MOV	AX,5800h
+		INT	21h
+		MOV	CH,AL
+		MOV	BX,1
+		MOV	AX,5803h
+		INT	21h
+		MOV	BX,80h
+		MOV	AX,5801h
+		INT	21h
+  @@Exit:	MOV	BP,CX
+		RET
+GetStat		ENDP
+
+;---------------------------------------------------------------
+;	Set allocation strategy & link state
+;		   BP - allocation strategy & link state
+;---------------------------------------------------------------
+SetStat		PROC	NEAR
+		USES	AX
+		PUSHF
+		CMP	BP,0FFFFh
+		JE	@@Exit
+		MOV	BX,BP
+		MOV	BL,BH
+		MOV	BH,0
+		MOV	AX,5801h
+		INT	21h
+		MOV	BX,BP
+		MOV	BH,0
+		MOV	AX,5803h
+		INT	21h
+  @@Exit:	POPF
+		RET
+SetStat		ENDP
+
+;---------------------------------------------------------------
+BegRelease:	DB	13,10,13,10,'RELEASE',13,10
+
+SetVect21	PROC	NEAR			; Windows 95 shows incorrect
+		USES	ES			; size of FAT-32 disks if
+		XOR	AX,AX			; use INT 21h AH=25h
+		MOV	ES,AX
+		CLI
+		MOV	ES:[4*21h].Offs,DX
+		MOV	ES:[4*21h].Segm,DS
+		STI
+		RET
+SetVect21	ENDP
+
+New21		PROC	FAR			; INT 21h
+		PUSHF
+		CMP	AH,31h
+		JE	@@Func31
+		CMP	AH,49h
+		JE	@@Func49
+		CMP	AH,4Bh
+		JNE	@@Old21
+		CALL	ExeProg
+		JMP	@@Old21
+  @@Func31:	CALL	AddProg
+		JNC	@@Old21
+		MOV	AH,4Ch
+		JMP	@@Old21
+  @@Func49:	CALL	FreeBlk
+  @@Old21:	POPF
+  Old21:	JMP	CS:Vect21
+New21		ENDP
+
+New27		PROC	FAR			; INT 27h
+		ADD	DX,0Fh
+		SHR	DX,1
+		SHR	DX,1
+		SHR	DX,1
+		SHR	DX,1
+		CALL	AddProg
+		JNC	@@Old27
+		MOV	AH,0
+		JMP	Old21
+  @@Old27:	SHL	DX,1
+		SHL	DX,1
+		SHL	DX,1
+		SHL	DX,1
+		JMP	CS:Vect27
+New27		ENDP
+
+;---------------------------------------------------------------
+;	Save vectors & program name
+;		DS:DX - file name
+;---------------------------------------------------------------
+ExeProg		PROC	FAR
+		USES	AX,CX,SI,DI,ES
+		CLD
+		PUSH	CS
+		POP	ES
+		PUSH	DS			; Copy vectors & SAVE PTR
+		XOR	SI,SI
+		MOV	DS,SI
+		MOV	DI,OFFSET IntTab
+		MOV	CX,256*2
+		CLI
+		REP	MOVSW
+		MOV	SI,4A8h
+		MOVSW
+		MOVSW
+		STI
+		POP	DS
+		MOV	SI,DX			; Save file name
+  @@FndName1:	MOV	CX,SI
+  @@FndName2:	LODSB
+		CMP	AL,':'
+		JE	@@FndName1
+		CMP	AL,'\'
+		JE	@@FndName1
+		CMP	AL,'/'
+		JE	@@FndName1
+		CMP	AL,0
+		JNE	@@FndName2
+		MOV	SI,CX
+		MOV	DI,OFFSET NameBuf
+		MOV	CX,12
+		REP	MOVSB
+		RET
+ExeProg		ENDP
+
+;---------------------------------------------------------------
+;	Add resident program to list
+;		   DX - number of paragraphs
+;---------------------------------------------------------------
+AddProg		PROC	FAR
+		USES	AX,BX,CX,SI,DI,BP,DS,ES
+		STI
+		CMP	CS:Counter,MaxProg
+		JB	@@Realloc
+		MOV	AX,0E07h
+		INT	10h
+		PUSH	CS
+		POP	DS
+		MOV	SI,OFFSET IntTab
+		XOR	DI,DI
+		MOV	ES,DI
+		MOV	CX,2*256
+		CLD
+		CLI
+		REP	MOVSW
+		MOV	DI,4A8h
+		MOVSW
+		MOVSW
+		STI
+		STC
+		JMP	@@Exit
+  @@Realloc:	MOV	AH,62h			; Get current PSP
+		INT	21h
+		MOV	ES,BX
+		CALL	FreeBlk
+		MOV	BX,DX
+		ADD	BX,(2+12+1+5*256+4+2 +15) SHR 4
+		MOV	AH,4Ah
+		INT	21h
+		CMC
+		JNC	@@Exit
+		MOV	AX,ES
+		MOV	CX,ES
+		ADD	CX,DX
+		MOV	ES,CX
+		PUSH	CS
+		POP	DS
+		CLD
+		CLI
+		XOR	DI,DI			; PSP -> PrgSeg
+		STOSW
+		MOV	SI,OFFSET NameBuf	; File name -> PrgSeg
+		MOV	CX,12
+		REP	MOVSB
+		PUSH	DX			; Changed vectors -> PrgSeg
+		PUSH	DI
+		INC	DI
+		XOR	BX,BX
+		XOR	DX,DX
+		MOV	DS,BX
+		MOV	SI,OFFSET IntTab
+  @@CmpVect:	LODS	CS:Wrd
+		MOV	CX,AX
+		LODS	CS:Wrd
+		CMP	CX,DS:[BX].Offs
+		JNE	@@SaveVect
+		CMP	AX,DS:[BX].Segm
+		JE	@@NextVect
+  @@SaveVect:	CMP	DL,22h
+		JE	@@NextVect
+		PUSH	AX			; Save vector
+		MOV	AL,DL
+		STOSB
+		MOV	AX,CX
+		STOSW
+		POP	AX
+		STOSW
+		INC	DH
+  @@NextVect:	ADD	BX,4
+		INC	DL
+		JNE	@@CmpVect
+		POP	BX
+		MOV	ES:[BX],DH
+		PUSH	CS
+		POP	DS
+		POP	DX
+		MOVSW				; SAVE PTR -> PrgSeg
+		MOVSW
+		MOV	CX,DI			; check sum -> PrgSeg
+		XOR	SI,SI
+		XOR	BX,BX
+		MOV	AH,0
+  @@ChkSum:	LODS	ES:Byt
+		ADD	BX,AX
+		LOOP	@@ChkSum
+		MOV	AX,BX
+		STOSW
+		MOV	BX,DS:Counter		; Save PrgSeg
+		SHL	BX,1
+		MOV	DS:PrgList[BX],ES
+		INC	DS:Counter
+		STI				; Add PrgSeg size
+		DEC	DI
+		MOV	CL,4
+		SHR	DI,CL
+		INC	DI
+		ADD	DX,DI
+  @@Exit:	RET
+AddProg		ENDP
+
+;---------------------------------------------------------------
+;	Free memory block
+;		   ES - segment for deallocation
+;---------------------------------------------------------------
+FreeBlk		PROC	FAR
+		USES	AX,CX,SI,DI,DS
+		CLD
+		MOV	SI,OFFSET PrgList
+		MOV	DI,SI
+		MOV	CX,CS:Counter
+		JCXZ	@@Exit
+  @@Check:	MOV	DS,CS:[SI]
+		CALL	ChkBlk
+		LODS	CS:Wrd
+		JNE	@@Next
+		PUSH	AX
+		MOV	AX,ES
+		CMP	AX,DS:[0]
+		POP	AX
+		JE	@@Next
+		MOV	CS:[DI],AX
+		INC	DI
+		INC	DI
+  @@Next:	LOOP	@@Check
+		SUB	SI,DI
+		SHR	SI,1
+		SUB	CS:Counter,SI
+  @@Exit:	RET
+FreeBlk		ENDP
+
+;---------------------------------------------------------------
+;	Check sum
+;		   DS - PrgSeg
+;---------------------------------------------------------------
+ChkBlk		PROC	NEAR
+		USES	CX,SI,DI
+		MOV	AL,DS:[0Eh]
+		MOV	AH,5
+		MUL	AH
+		ADD	AX,2+12+1+4
+		MOV	CX,AX
+		XOR	SI,SI
+		XOR	DI,DI
+		MOV	AH,0
+  @@ChkSum:	LODSB
+		ADD	DI,AX
+		LOOP	@@ChkSum
+		CMP	DI,DS:[SI]
+		RET
+ChkBlk		ENDP
+
+;---------------------------------------------------------------
+;	Release programs
+;		   DS - PrgSeg
+;---------------------------------------------------------------
+Release		PROC	FAR
+		USES	AX,BX,CX,DX,SI,DI,DS,ES
+		PUSH	BP
+		CALL	GetStat
+		CLD
+		CALL	ChkBlk			; Check sum
+		JNE	@@Exit
+		XOR	AX,AX			; Restore vectors
+		MOV	ES,AX
+		MOV	SI,0Eh
+		LODSB
+		MOV	CX,AX
+		CLI
+		JCXZ	@@RestPtr
+  @@RestVect:	LODSB
+		MOV	DI,AX
+		SHL	DI,1
+		SHL	DI,1
+		MOVSW
+		MOVSW
+		LOOP	@@RestVect
+  @@RestPtr:	MOV	DI,4A8h			; Restore SAVE PTR
+		MOVSW
+		MOVSW
+		STI
+		MOV	SI,DS:[0]		; Release blocks
+		MOV	AH,52h
+		INT	21h
+		MOV	DS,ES:[BX-2]
+  @@FreeBlk:	CMP	SI,DS:[1]
+		JNE	@@NextBlk
+		MOV	AX,DS
+		INC	AX
+		MOV	ES,AX
+		MOV	AH,49h
+		INT	21h
+  @@NextBlk:	MOV	AX,DS
+		INC	AX
+		ADD	AX,DS:[3]
+		CMP	BYTE PTR DS:[0],'M'
+		MOV	DS,AX
+		JE	@@FreeBlk
+  @@Exit:	CALL	SetStat
+		POP	BP
+		RET
+Release		ENDP
+
+;---------------------------------------------------------------
+;	Release data
+;---------------------------------------------------------------
+ReData		LABEL
+IntTab		DD	256	DUP(?)
+SavePtr		DD	?
+Vect21		DD	?
+Vect27		DD	?
+NameBuf		DB	12 DUP(?)
+ReleaseProc	DW	?
+Counter		DW	?
+PrgList		LABEL	WORD
+		ORG	ReData
+
+;---------------------------------------------------------------
+SubsRAM:	DW	Exec21RAM
+		DW	Exec2ERAM
+		DW	LoadNextRAM
+		DW	LoadOvlRAM
+		DW	DoExitRAM
+
+		DB	13,10,13,10,'STD',13,10
+
+Exec21RAM	PROC	NEAR
+		MOV	AX,4B00h
+		INT	21h
+		RET
+Exec21RAM	ENDP
+
+Exec2ERAM	PROC	NEAR
+		MOV	DS:StackPoint,SP
+		INT	2Eh
+		PUSH	CS
+		POP	DS
+		PUSH	CS
+		CLI
+		POP	SS
+		MOV	SP,DS:StackPoint
+		STI
+DoExitRAM:	RET
+Exec2ERAM	ENDP
+
+LoadNextRAM	PROC	NEAR
+		MOV	SI,DS:DataPoint
+		ADD	SI,DS:rBatAdr
+		REP	MOVSB
+		RET
+LoadNextRAM	ENDP
+
+LoadOvlRAM	PROC	NEAR			; Load overlay
+  @@Retry:	MOV	BX,OFFSET rEPB
+		MOV	DS:[BX].CmdLine.Offs,OFFSET OvlPrm
+		MOV	DX,80h
+		MOV	DI,DX
+		MOV	SI,DS:rOvlName
+		MOV	CX,DS:rOvlLength
+		PUSH	DS
+		MOV	DS,DS:[2Ch]
+		REP	MOVSB
+		POP	DS
+		MOV	SI,OFFSET OvlExt_F
+		MOVSW
+		MOVSW
+		MOV	DI,DX
+		MOV	AX,4B00h
+		INT	21h
+		CLD
+		JNC	@@Exit
+		CMP	AL,3
+		JBE	@@Error
+		MOV	AL,0FFh
+		STC
+		JMP	@@Exit
+  @@Error:	MOV	AX,OFFSET NotFound	; Overlay not found
+		CALL	AX
+		JNC	@@Retry
+		MOV	AL,OvlDisk_E
+  @@Exit:	RET
+LoadOvlRAM	ENDP
+
+LenSubsRAM	=	$ - SubsRAM
+
+;---------------------------------------------------------------
+SubsSwap:	DW	Exec21Swap
+		DW	Exec2ESwap
+		DW	LoadNextSwap
+		DW	LoadOvlSwap
+		DW	DoExitSwap
+
+		DB	13,10,13,10,'SWAP',13,10
+
+Exec21Swap	PROC	NEAR
+		MOV	AX,4B00h
+		INT	21h
+		RET
+Exec21Swap	ENDP
+
+Exec2ESwap	PROC	NEAR
+		MOV	DS:StackPoint,SP
+		INT	2Eh
+		PUSH	CS
+		POP	DS
+		PUSH	CS
+		CLI
+		POP	SS
+		MOV	SP,DS:StackPoint
+		STI
+DoExitSwap:	RET
+Exec2ESwap	ENDP
+
+LoadNextSwap	PROC	NEAR
+  @@Retry:	MOV	WORD PTR DS:[DI],0
+		MOV	DX,DS:DataPoint
+		MOV	AX,3D40h
+		INT	21h
+		JC	@@Error
+		PUSH	CX
+		XOR	CX,CX
+		MOV	DX,DS:rBatAdr
+		MOV	BX,AX
+		MOV	AX,4201h
+		INT	21h
+		POP	CX
+		JC	@@Close
+		CMP	AX,DS:rBatAdr
+		STC
+		JNE	@@Close
+		MOV	DX,DI
+		MOV	AH,3Fh
+		INT	21h
+  @@Close:	PUSHF
+		POP	DX
+		MOV	AH,3Eh
+		INT	21h
+		JC	@@Error
+		PUSH	DX
+		POPF
+		JNC	DoExitSwap
+  @@Error:	PUSH	DI			; Swap file not found
+		PUSH	CX
+		MOV	DI,DS:DataPoint
+		MOV	AX,OFFSET NotFound
+		CALL	AX
+		POP	CX
+		POP	DI
+		JNC	@@Retry
+		MOV	AL,LoadSwap_E
+		MOV	SI,OFFSET Exit00
+		JMP	SI
+LoadNextSwap	ENDP
+
+LoadOvlSwap	PROC	NEAR			; Load overlay
+  @@Retry:	MOV	BX,OFFSET rEPB
+		MOV	DS:[BX].CmdLine.Offs,OFFSET OvlPrm
+		MOV	DX,80h
+		MOV	DI,DX
+		MOV	SI,DS:rOvlName
+		MOV	CX,DS:rOvlLength
+		PUSH	DS
+		MOV	DS,DS:[2Ch]
+		REP	MOVSB
+		POP	DS
+		MOV	SI,OFFSET OvlExt_F
+		MOVSW
+		MOVSW
+		MOV	DI,DX
+		MOV	AX,4B00h
+		INT	21h
+		CLD
+		JNC	@@Exit
+		CMP	AL,3
+		JBE	@@Error
+		MOV	AL,0FFh
+		STC
+		JMP	@@Exit
+  @@Error:	MOV	AX,OFFSET NotFound	; Overlay not found
+		CALL	AX
+		JNC	@@Retry
+		MOV	DX,DS:DataPoint
+		MOV	AH,41h
+		INT	21h
+		MOV	AL,OvlDisk_E
+		STC
+  @@Exit:	RET
+LoadOvlSwap	ENDP
+
+LenSubsSwap	=	$ - SubsSwap
+
+;---------------------------------------------------------------
+SubsXMS:	DW	Exec21XMS
+		DW	Exec2EXMS
+		DW	LoadNextXMS
+		DW	LoadOvlXMS
+		DW	DoExitXMS
+
+		DB	13,10,13,10,'XMS',13,10
+
+Exec21XMS	PROC	NEAR
+		MOV	AX,4B00h
+		INT	21h
+		RET
+Exec21XMS	ENDP
+
+Exec2EXMS	PROC	NEAR
+		MOV	DS:StackPoint,SP
+		INT	2Eh
+		PUSH	CS
+		POP	DS
+		PUSH	CS
+		CLI
+		POP	SS
+		MOV	SP,DS:StackPoint
+		STI
+		RET
+Exec2EXMS	ENDP
+
+LoadNextXMS	PROC	NEAR
+		MOV	SI,ExtMove-LoadNextXMS
+		ADD	SI,DS:LoadNextCmd
+		MOV	AX,DS:DataLength
+		SUB	AX,DS:rBatAdr
+		CMP	AX,CX
+		JBE	@@Load
+		MOV	AX,CX
+  @@Load:	DEC	AX
+		OR	AL,1
+		INC	AX
+		MOV	DS:[SI].LenBlk.Lo,AX
+		MOV	AX,DS:DataHandle
+		MOV	DS:[SI].SourceHandle,AX
+		MOV	AX,DS:DataPoint
+		ADD	AX,DS:rBatAdr
+		MOV	DS:[SI].SourceOffset.Offs,AX
+		XOR	AX,AX
+		MOV	DS:[SI].SourceOffset.Segm,AX
+		MOV	DS:[SI].DestHandle,AX
+		MOV	DS:[SI].LenBlk.Hi,AX
+		MOV	DS:[SI].DestOffset.Lo,DI
+		MOV	DS:[SI].DestOffset.Hi,ES
+		MOV	DS:[DI],AX
+		MOV	AH,0Bh
+		CALL	DS:ControlXMS
+		RET
+LoadNextXMS	ENDP
+
+LoadOvlXMS	PROC	NEAR			; Load overlay
+		MOV	BX,DS:CodeSegLength
+		MOV	AH,48h
+		INT	21h
+		JC	@@Exit
+		MOV	DI,AX
+		PUSH	DI
+		ADD	DI,10h
+		MOV	SI,ExtMove-LoadOvlXMS
+		ADD	SI,DS:LoadOverlay
+		MOV	AX,DS:CodeLength
+		MOV	DL,AH
+		MOV	DH,0
+		MOV	AH,AL
+		MOV	AL,0
+		MOV	DS:[SI].LenBlk.Lo,AX
+		MOV	DS:[SI].LenBlk.Hi,DX
+		MOV	AX,DS:CodeHandle
+		MOV	DS:[SI].SourceHandle,AX
+		XOR	AX,AX
+		MOV	DS:[SI].SourceOffset.Offs,AX
+		MOV	DS:[SI].SourceOffset.Segm,AX
+		MOV	DS:[SI].DestHandle,AX
+		MOV	DS:[SI].DestOffset.Lo,AX
+		MOV	DS:[SI].DestOffset.Hi,DI
+		MOV	AH,0Bh
+		CALL	DS:ControlXMS
+		MOV	SI,DI
+		MOV	ES,SI
+		ADD	SI,DS:RelocPoint
+		MOV	DS,SI
+		MOV	SI,DS:[18h]
+		MOV	CX,DS:[6]
+		JCXZ	@@SegSize
+  @@Relocate:	LODSW
+		MOV	BX,AX
+		LODSW
+		ADD	AX,DI
+		MOV	ES,AX
+		ADD	ES:[BX],DI
+		LOOP	@@Relocate
+  @@SegSize:	POP	ES
+		MOV	BX,0FFFFh
+		MOV	AH,4Ah
+		INT	21h
+		MOV	AH,4Ah
+		INT	21h
+		JC	@@Exit
+		MOV	CS:StackPoint,SP
+		MOV	AX,DS:[0Eh]
+		ADD	AX,DI
+		CLI
+		MOV	SS,AX
+		MOV	SP,DS:[10h]
+		STI
+		ADD	DI,DS:[16h]
+		PUSH	DI
+		PUSH	DS:[14h]
+		PUSH	CS
+		POP	DS
+		MOV	DX,@@LoadOvlRet-LoadOvlXMS
+		ADD	DX,DS:LoadOverlay
+		MOV	AX,2522h
+		INT	21h
+		MOV	DX,ES
+		MOV	SI,BX
+		MOV	AH,55h
+		INT	21h
+		MOV	SI,OFFSET OvlPrm
+		MOV	DI,80h
+		MOV	CX,OvlPrm_L
+		REP	MOVSB
+		DEC	DX
+		MOV	DS,DX
+		MOV	DS:[1],ES
+		PUSH	ES
+		POP	DS
+		RETF
+  @@LoadOvlRet:	PUSH	CS
+		CLI
+		POP	SS
+		MOV	SP,CS:StackPoint
+		STI
+		CLD
+		CLC
+  @@Exit:	MOV	AL,0FFh
+		PUSH	CS
+		POP	DS
+		RET
+LoadOvlXMS	ENDP
+
+DoExitXMS	PROC	NEAR
+		MOV	DX,CS:CodeHandle
+		OR	DX,DX
+		JE	@@Release
+		MOV	AH,0Ah
+		CALL	CS:ControlXMS
+  @@Release:	MOV	DX,CS:DataHandle
+		OR	DX,DX
+		JE	@@Exit
+		MOV	AH,0Ah
+		CALL	CS:ControlXMS
+  @@Exit:	RET
+DoExitXMS	ENDP
+
+ExtMove		EMOV	<>
+
+LenSubsXMS	=	$ - SubsXMS
+
+;---------------------------------------------------------------
+SubsEMS:	DW	Exec21EMS
+		DW	Exec2EEMS
+		DW	LoadNextEMS
+		DW	LoadOvlEMS
+		DW	DoExitEMS
+
+		DB	13,10,13,10,'EMS',13,10
+ErrorEMS_S	DB	13,10, 'Expanded Memory status error.'
+		DB	13,10, 0
+
+Exec21EMS	PROC	NEAR
+		MOV	CX,OFFSET NewExec21EMS-Load55+ProcsEMS
+  Exec2XEMS:	POP	AX
+		PUSH	CS
+		PUSH	AX
+		PUSH	SS
+		PUSH	CX
+		RETF
+Exec21EMS	ENDP
+
+Exec2EEMS	PROC	NEAR
+		MOV	CX,OFFSET NewExec2EEMS-Load55+ProcsEMS
+		JMP	Exec2XEMS
+Exec2EEMS	ENDP
+
+LoadNextEMS	PROC	NEAR
+		MOV	AX,DS:DataPoint
+		ADD	AX,DS:rBatAdr
+		XOR	DX,DX
+		MOV	BX,4000h
+		DIV	BX
+		MOV	SI,DX
+		ADD	SI,BX
+		MOV	BX,AX
+		MOV	DX,DS:DataHandle
+  @@MapData:	MOV	AX,4401h
+		CALL	CallEMS
+		JNE	@@Error
+  @@MoveCmd:	LODSB
+		STOSB
+		CMP	AL,0
+		JE	@@Exit
+		CMP	SI,8000h
+		JB	@@MoveCmd
+		INC	BX
+		MOV	SI,4000h
+		JMP	@@MapData
+  @@Error:	MOV	DX,ErrorEMS_S-LoadNextEMS
+		ADD	DX,DS:LoadNextCmd
+		MOV	AX,OFFSET OutErr
+		CALL	AX
+		MOV	AL,LoadEMS_E
+		MOV	BP,OFFSET Exit00
+		JMP	BP
+  @@Exit:	RET
+LoadNextEMS	ENDP
+
+LoadOvlEMS	PROC	NEAR			; Load overlay
+		MOV	BX,DS:CodeSegLength
+		MOV	AH,48h
+		INT	21h
+		JC	@@Exit
+		MOV	DI,AX
+		PUSH	DI
+		ADD	DI,10h
+		PUSH	DI
+		MOV	AX,DS:CodeLength
+		MOV	DL,AH
+		MOV	DH,0
+		MOV	AH,AL
+		MOV	AL,0
+		MOV	BP,4000h
+		DIV	BP
+		MOV	CX,AX
+		OR	DX,DX
+		JE	@@WholePage
+		INC	CX
+		MOV	BP,DX
+  @@WholePage:	SHR	BP,1
+		MOV	DX,DS:CodeHandle
+		MOV	AH,47h
+		CALL	CallEMS
+		JNE	@@ErrorEMS
+		XOR	BX,BX
+  @@MapCode:	MOV	AX,4401h
+		CALL	CallEMS
+		JNE	@@ErrorEMS
+		PUSH	DI
+		PUSH	CX
+		CMP	CX,1
+		MOV	CX,2000h
+		JNE	@@Move
+		MOV	CX,BP
+		JCXZ	@@Skip
+  @@Move:	MOV	SI,4000h
+		MOV	ES,DI
+		XOR	DI,DI
+		REP	MOVSW
+  @@Skip:	POP	CX
+		POP	DI
+		ADD	DI,400h
+		INC	BX
+		LOOP	@@MapCode
+		MOV	AH,48h
+		CALL	CallEMS
+		JNE	@@ErrorEMS
+		POP	DI
+		MOV	SI,DI
+		MOV	ES,SI
+		ADD	SI,DS:RelocPoint
+		MOV	DS,SI
+		MOV	SI,DS:[18h]
+		MOV	CX,DS:[6]
+		JCXZ	@@SegSize
+  @@Relocate:	LODSW
+		MOV	BX,AX
+		LODSW
+		ADD	AX,DI
+		MOV	ES,AX
+		ADD	ES:[BX],DI
+		LOOP	@@Relocate
+  @@SegSize:	POP	ES
+		MOV	BX,0FFFFh
+		MOV	AH,4Ah
+		INT	21h
+		MOV	AH,4Ah
+		INT	21h
+		JC	@@Exit
+		MOV	CS:StackPoint,SP
+		MOV	AX,DS:[0Eh]
+		ADD	AX,DI
+		CLI
+		MOV	SS,AX
+		MOV	SP,DS:[10h]
+		STI
+		ADD	DI,DS:[16h]
+		PUSH	DI
+		PUSH	DS:[14h]
+		PUSH	CS
+		POP	DS
+		MOV	DX,@@LoadOvlRet-LoadOvlEMS
+		ADD	DX,DS:LoadOverlay
+		MOV	AX,2522h
+		INT	21h
+		MOV	DX,ES
+		MOV	SI,BX
+		MOV	AH,55h
+		INT	21h
+		MOV	SI,OFFSET OvlPrm
+		MOV	DI,80h
+		MOV	CX,OvlPrm_L
+		REP	MOVSB
+		DEC	DX
+		MOV	DS,DX
+		MOV	DS:[1],ES
+		PUSH	ES
+		POP	DS
+		RETF
+  @@LoadOvlRet:	MOV	AH,62h
+		INT	21h
+		CLI
+		MOV	SS,BX
+		MOV	SP,CS:StackPoint
+		STI
+		CLD
+		CLC
+  @@Exit:	MOV	AL,0FFh
+		PUSH	CS
+		POP	DS
+		RET
+  @@ErrorEMS:	POP	AX
+		POP	AX
+		MOV	DX,ErrorEMS_S-LoadOvlEMS
+		ADD	DX,DS:LoadOverlay
+		MOV	AX,OFFSET OutErr
+		CALL	AX
+		MOV	AL,LoadEMS_E
+		STC
+		RET
+LoadOvlEMS	ENDP
+
+DoExitEMS	PROC	NEAR
+		POP	AX
+		MOV	DX,CS:CodeHandle
+		MOV	AH,45h
+		CALL	CallEMS
+		PUSH	CS:Vect22.Segm
+		PUSH	CS:Vect22.Offs
+		PUSH	WORD PTR CS:rBreakFlag
+		MOV	DX,CS:DataHandle
+		MOV	AX,OFFSET NewDoExitEMS-Load55+ProcsEMS
+		PUSH	CS:[0Ah].Segm
+		PUSH	AX
+		RETF
+DoExitEMS	ENDP
+
+CallEMS		PROC	NEAR
+		PUSH	AX
+		INT	67h
+		CMP	AH,82h
+		JNE	@@Exit
+		POP	AX
+		JMP	CallEMS
+  @@Exit:	INC	SP
+		INC	SP
+		OR	AH,AH
+		RET
+CallEMS		ENDP
+
+LenSubsEMS	=	$ - SubsEMS
+
+;---------------------- Load as overlay ------------------------
+		DB	13,10,13,10,'INIT',13,10
+
+Init00:		CLD
+		MOV	AX,DS
+		DEC	AX
+		MOV	DS,AX
+		MOV	AX,DS:[3]
+		CMP	AH,10h
+		JB	Init01
+		MOV	AX,0FFFh
+Init01:		MOV	CL,4
+		SHL	AX,CL
+		MOV	SP,AX
+		PUSH	ES
+		POP	DS
+		MOV	SI,80h
+		MOV	DI,OFFSET OvlPrm
+		MOV	CX,OvlPrm_L-4-1
+		REPE	CMPSB
+		JNE	Init20
+		CMP	BYTE PTR DS:[SI+4],13
+		JNE	Init20
+		MOV	DS,DS:[2Ch]		; Name of this program in env
+		XOR	SI,SI
+Init02:		LODSW
+		DEC	SI
+		OR	AX,AX
+		JNE	Init02
+		LEA	DX,[SI+3]
+		MOV	AX,3D40h		; Read header of overlay
+		INT	21h
+		JC	Init14
+		PUSH	CS
+		POP	DS
+		MOV	BX,AX
+		MOV	SI,OFFSET TmpOvlBuffer
+		CALL	Init15
+		JC	Init13
+		MOV	AX,4200h
+		INT	21h
+		JC	Init13
+		CALL	Init15
+		JC	Init13
+		CMP	DS:[SI+8],1000h		; Check size of this segment
+		JAE	Init13
+		CMP	CX,10h
+		JAE	Init13
+		MOV	AX,DX
+		MOV	DX,CX
+		MOV	CL,16
+		DIV	CX
+		PUSH	AX
+		MOV	DI,OFFSET Init15-Init05-1
+		MOV	CL,4
+		SHR	DI,CL
+		ADD	DI,LenStk/16+1
+		ADD	AX,DI
+		SHL	DI,CL
+		MOV	BP,DS:[SI+10h]
+		SHR	BP,CL
+		ADD	BP,DS:[SI+0Eh]
+		CMP	BP,AX
+		JAE	Init03
+		MOV	BP,AX
+Init03:		ADD	BP,10h+1
+		PUSH	BX
+		MOV	BX,0FFFFh
+		MOV	AH,4Ah
+		INT	21h
+		MOV	AH,4Ah
+		INT	21h
+		JC	Init13
+		CMP	BP,BX
+		POP	BX
+		POP	AX
+		JBE	Init04
+		PUSH	AX			; Create new segment
+		PUSH	BX
+		MOV	BX,0FFFFh
+		MOV	AH,48h
+		INT	21h
+		MOV	AH,48h
+		INT	21h
+		JC	Init13
+		CMP	BP,BX
+		JA	Init13
+		POP	BX
+		POP	BP
+		DEC	AX			; Move code to new segment
+		MOV	ES,AX
+		INC	AX
+		MOV	ES:[1],AX
+		MOV	CX,DS:[2Ch]
+		DEC	CX
+		MOV	ES,CX
+		MOV	ES:[1],AX
+		MOV	CX,DS
+		DEC	CX
+		MOV	ES,CX
+		MOV	ES:[1],AX
+		MOV	ES,AX
+		PUSH	DI
+		PUSH	SI
+		XOR	SI,SI
+		XOR	DI,DI
+		MOV	CX,OFFSET TmpOvlBuffer+20h
+		REP	MOVSB
+		POP	SI
+		POP	DI
+		MOV	DS,AX
+		MOV	SS,AX
+		PUSH	BX
+		MOV	BX,AX
+		MOV	AH,50h
+		INT	21h
+		POP	BX
+		MOV	AX,BP
+		MOV	CX,OFFSET Init04
+		PUSH	DS
+		PUSH	CX
+		RETF
+Init04:		MOV	CX,CS			; Move temporary code
+		ADD	CX,AX
+		ADD	CX,10h+1
+		MOV	ES,CX
+		CLI
+		MOV	SS,CX
+		MOV	SP,DI
+		STI
+		SUB	AX,DS:[SI+8]
+		MOV	DI,DX
+		MOV	CX,800h
+		XOR	DX,DX
+		DIV	CX
+		MOV	CL,4
+		SHL	DX,CL
+		ADD	DX,DI
+		XOR	DI,DI
+		PUSH	DS
+		PUSH	AX
+		PUSH	ES
+		PUSH	DI
+		PUSH	SI
+		MOV	SI,OFFSET Init05
+		MOV	CX,OFFSET Init15-Init05
+		REP	MOVSB
+		POP	SI
+		MOV	AX,ES
+		SUB	AX,DS:[SI+8]
+		MOV	ES,AX
+		MOV	CX,20h
+		XOR	DI,DI
+		RETF
+Init05:		REP	MOVSB			; Load overlay
+		PUSH	ES
+		POP	DS
+		XCHG	DX,DI
+		MOV	AX,DS:[8]
+		MOV	CL,4
+		SHL	AX,CL
+		MOV	CX,AX
+		SUB	CX,DX
+		JBE	Init06
+		MOV	AH,3Fh
+		INT	21h
+		JC	Init13
+		CMP	AX,CX
+		JNE	Init13
+Init06:		POP	CX
+		POP	AX
+		PUSH	AX
+		PUSH	DS
+		ADD	AX,10h
+		MOV	DS,AX
+		PUSH	DS
+		JCXZ	Init08
+Init07:		PUSH	CX
+		XOR	DX,DX
+		MOV	CX,8000h
+		MOV	AH,3Fh
+		INT	21h
+		JC	Init13
+		CMP	AX,CX
+		JNE	Init13
+		MOV	AX,DS
+		ADD	AX,800h
+		MOV	DS,AX
+		POP	CX
+		LOOP	Init07
+Init08:		MOV	CX,DI
+		JCXZ	Init09
+		XOR	DX,DX
+		MOV	AH,3Fh
+		INT	21h
+		JC	Init13
+		CMP	AX,CX
+		JNE	Init13
+Init09:		MOV	AH,3Eh
+		INT	21h
+		JC	Init14
+		POP	ES
+		POP	DS
+		MOV	DI,ES			; Start overlay
+		MOV	SI,DS:[18h]
+		MOV	CX,DS:[6]
+		JCXZ	Init11
+Init10:		LODSW
+		MOV	BX,AX
+		LODSW
+		ADD	AX,DI
+		MOV	ES,AX
+		ADD	ES:[BX],DI
+		LOOP	Init10
+Init11:		MOV	AX,DS:[0Eh]
+		MOV	DX,DS:[10h]
+		MOV	BX,DS:[16h]
+		MOV	BP,DS:[14h]
+		ADD	AX,DI
+		ADD	BX,DI
+		PUSH	CS
+		PUSH	DS
+		POP	ES
+		POP	DS
+		XOR	DI,DI
+		PUSH	ES
+		PUSH	DI
+		MOV	SI,OFFSET Init12-Init05
+		MOV	CX,OFFSET Init13-Init12
+		REP	MOVSB
+		RETF
+Init12:		POP	DS
+		PUSH	DS
+		POP	ES
+		CLI
+		MOV	SS,AX
+		MOV	SP,DX
+		STI
+		PUSH	BX
+		PUSH	BP
+		RETF
+
+Init13:		MOV	AH,3Eh			; Error loading overlay
+		INT	21h
+Init14:		MOV	AX,4CFFh
+		INT	21h
+
+Init15		PROC	NEAR
+		MOV	DX,SI
+		MOV	CX,20h
+		MOV	AH,3Fh
+		INT	21h
+		JC	Init18
+		CMP	AX,CX
+		JNE	Init18
+		LODSW
+		CMP	AX,'ZM'
+		JE	Init16
+		CMP	AX,'MZ'
+		JNE	Init18
+Init16:		LODSW
+		MOV	CX,AX
+		LODSW
+		JCXZ	Init17
+		DEC	AX
+Init17:		SHL	AX,1
+		JC	Init18
+		MOV	SI,DX
+		MOV	DL,0
+		MOV	DH,AL
+		ADD	DX,CX
+		MOV	CL,AH
+		MOV	CH,0
+		RET
+Init18:		STC
+		RET
+Init15		ENDP
+
+;----------------------- Output Report -------------------------
+Init20:		MOV	BX,0FF10h		; Check text mode
+		MOV	AH,12h
+		INT	10h
+		MOV	DL,25
+		CMP	BX,0FF10h
+		JE	Init21
+		PUSH	ES
+		MOV	BH,2
+		MOV	AX,1130h
+		INT	10h
+		POP	ES
+		INC	DX
+		CMP	DL,25
+		JB	Init22
+Init21:		MOV	AH,0Fh
+		INT	10h
+		CMP	AH,80
+		JB	Init22
+		MOV	AL,DL
+		MUL	AH
+		SHL	AX,1
+		SHL	AX,1
+		XOR	BP,BP
+		MOV	DS,BP
+		CMP	AX,DS:[44Ch]
+		JA	Init23
+Init22:		MOV	AX,3			; Init video mode
+		INT	10h
+Init23:		PUSH	CS			; Title message
+		POP	DS
+		MOV	DX,OFFSET Title_S
+		MOV	AH,9
+		INT	21h
+		MOV	AH,30h			; Check DOS version
+		INT	21h
+		MOV	SI,OFFSET Version_S
+		CMP	AL,2
+		JB	Init24
+		XCHG	AL,AH
+		CMP	AX,314h
+		JAE	Init28
+		MOV	DX,SI
+		CALL	OutErr
+		MOV	AX,4C00h+Version_E
+		INT	21h
+Init24:		LODSB
+		CMP	AL,0
+		JE	Init25
+		MOV	DL,AL
+		MOV	AH,6
+		INT	21h
+		JMP	Init24
+Init25:		INT	20h
+
+Init26:		MOV	BP,OFFSET MemoryErr_S	; Allocation error message
+Init27:		MOV	DX,BP
+		CALL	OutErr
+		MOV	AX,4C00h+Alloc_E
+		INT	21h
+
+Init28:		CMP	SP,OFFSET Last+LenStk	; Check free memory
+		JB	Init26
+		XOR	BP,BP
+		CALL	SetStat
+
+;---------------------- Check environment ----------------------
+		MOV	DS,DS:[2Ch]		; Name of this program in env
+		XOR	SI,SI
+Init30:		LODSW
+		DEC	SI
+		OR	AX,AX
+		JNE	Init30
+		ADD	SI,3
+		MOV	BP,OFFSET ErrorInOvl_S	; Check overlay in this file
+		MOV	DX,SI
+		MOV	AX,3D40h
+		INT	21h
+		PUSH	DS
+		PUSH	CS
+		POP	DS
+		JC	Init27
+		MOV	BX,AX
+		MOV	CX,6
+		MOV	DX,OFFSET HeaderBuffer
+		MOV	AH,3Fh
+		INT	21h
+		JC	Init31
+		CMP	AX,CX
+		JB	Init31
+		XOR	DX,DX
+		XOR	CX,CX
+		MOV	AX,4202h
+		INT	21h
+Init31:		PUSHF
+		POP	DI
+		PUSH	AX
+		MOV	AH,3Eh
+		INT	21h
+		POP	BX
+		JC	Init27
+		PUSH	DI
+		POPF
+		JC	Init27
+		MOV	AX,DS:HeaderBuffer[0]
+		CMP	AX,'ZM'
+		JE	Init32
+		CMP	AX,'MZ'
+		JNE	Init33
+Init32:		XOR	CX,CX
+		MOV	AX,DS:HeaderBuffer[4]
+		CMP	DS:HeaderBuffer[2],1
+		CMC
+		SBB	AX,CX
+		SHL	AX,1
+		ADC	CH,CH
+		MOV	CL,AH
+		MOV	AH,AL
+		MOV	AL,0
+		ADD	AX,DS:HeaderBuffer[2]
+		CMP	CX,DX
+		JB	Init34
+		JA	Init33
+		CMP	AX,BX
+		JB	Init34
+Init33:		XOR	AX,AX
+		XOR	CX,CX
+Init34:		MOV	DS:OvlOffset.Lo,AX
+		MOV	DS:OvlOffset.Hi,CX
+		OR	CX,AX
+		MOV	DS:rOvlName,SI
+		POP	DS
+Init35:		MOV	DI,SI			; Length of overlay name
+Init36:		LODSB
+		CMP	AL,'.'
+		JE	Init35
+		CMP	AL,0
+		JNE	Init36
+		JCXZ	Init37
+		MOV	DI,SI
+Init37:		SUB	DI,CS:rOvlName
+		MOV	CS:rOvlLength,DI
+		XOR	DX,DX			; Offset of COMSPEC=
+		MOV	DI,OFFSET Comspec
+		MOV	CX,Comspec_L
+		CALL	EnvVar
+		JC	Init38
+		MOV	CS:rComSpec,SI
+Init38:		MOV	DI,OFFSET VcEnv		; Path of the home directory
+		MOV	DX,OFFSET TmpMainPath
+		MOV	CX,VcEnv_L
+		CALL	EnvVar
+		JNC	Init41
+		MOV	DI,DX
+		MOV	SI,CS:rOvlName
+		MOV	CX,LenPath-1
+Init39:		MOV	BX,DI
+Init40:		LODSB
+		STOSB
+		CMP	AL,':'
+		JE	Init39
+		CMP	AL,'\'
+		JE	Init39
+		CMP	AL,'/'
+		JE	Init39
+		CMP	AL,0
+		LOOPNE	Init40
+		MOV	DI,BX
+		MOV	BYTE PTR ES:[DI],0
+Init41:		PUSH	DX			; Path and name of swap file
+		PUSH	DI
+		MOV	DX,OFFSET TmpPath
+		MOV	DI,OFFSET VcTmpEnv
+		MOV	CX,VcTmpEnv_L
+		CALL	EnvVar
+		JNC	Init42
+		MOV	DI,OFFSET TempEnv
+		MOV	CX,TempEnv_L
+		CALL	EnvVar
+		JNC	Init42
+		MOV	DI,DX
+		MOV	SI,OFFSET TmpMainPath
+		POP	CX
+		PUSH	CX
+		PUSH	DS
+		PUSH	CS
+		POP	DS
+		SUB	CX,SI
+		REP	MOVSB
+		POP	DS
+Init42:		PUSH	ES
+		POP	DS
+		MOV	SI,OFFSET Swap_F
+		MOV	CX,13
+		REP	MOVSB
+		POP	DI
+		POP	DX
+
+;------------------------ Read VC.INI --------------------------
+		PUSH	DI
+		PUSH	DX
+		MOV	CX,DI
+		SUB	CX,DX
+		MOV	SI,DX
+		MOV	DX,OFFSET TmpData.ComnIni.IniFile
+		MOV	DI,DX
+		REP	MOVSB
+		PUSH	DI
+		MOV	SI,OFFSET Init_F
+		MOV	CX,13
+		REP	MOVSB
+		POP	DI
+		MOV	SI,81h			; Search /INI switch in cmd line
+Init50:		LODSB
+		CMP	AL,13
+		JE	Init57
+		CMP	AL,9
+		JE	Init50
+		CMP	AL,' '
+		JE	Init50
+		CMP	AL,'/'
+		JNE	Init57
+		PUSH	DI
+		MOV	DI,OFFSET IniKey_S
+		CALL	CmpLines
+		POP	DI
+		MOV	BP,SI
+		JE	Init52
+Init51:		LODSB
+		CMP	AL,13
+		JE	Init57
+		CMP	AL,9
+		JE	Init50
+		CMP	AL,' '
+		JE	Init50
+		CMP	AL,'/'
+		JNE	Init51
+		DEC	SI
+		JMP	Init50
+Init52:		LODSB
+		CMP	AL,13
+		JE	Init54
+		CMP	AL,' '
+		JE	Init54
+		CMP	AL,9
+		JE	Init54
+		CMP	AL,'/'
+		JE	Init54
+		CMP	AL,':'
+		JE	Init53
+		CMP	AL,'\'
+		JNE	Init52
+Init53:		MOV	DI,DX
+Init54:		MOV	SI,BP
+Init55:		LODSB
+		CMP	AL,13
+		JE	Init56
+		CMP	AL,' '
+		JE	Init56
+		CMP	AL,9
+		JE	Init56
+		CMP	AL,'/'
+		JE	Init56
+		STOSB
+		CMP	DI,OFFSET TmpData.ComnIni.IniFile+LenPath+12-1
+		JB	Init55
+Init56:		MOV	AL,0
+		STOSB				; Read ini file
+Init57:		MOV	BP,OFFSET TmpData.ComnIni-2*WCBini-3
+		MOV	CX,3+2*WCBini+CmnIni+2+1
+		CALL	ReadFile
+		MOV	DX,OFFSET NoIni_S
+		JC	Init60
+		MOV	DX,OFFSET BadIni_S	; Check ini file
+		DEC	CX
+		SUB	AX,CX
+		JNE	Init60
+		DEC	CX
+		DEC	CX
+		MOV	SI,BP
+		XOR	BX,BX
+Init58:		LODSB
+		ADD	BX,AX
+		LOOP	Init58
+		LODSW
+		CMP	AX,BX
+		JNE	Init60
+		MOV	DI,BP
+		MOV	AL,'V'
+		MOV	CL,3
+		REPE	SCASB
+		JNE	Init60
+		MOV	SI,DI
+		MOV	DI,OFFSET TmpData.WCB1sav
+		MOV	CX,WCBini
+		PUSH	CX
+		REP	MOVSB
+		POP	CX
+		MOV	DI,OFFSET TmpData.WCB2sav
+		REP	MOVSB
+		JMP	Init65
+
+;------------------------ Default init -------------------------
+Init60:		CALL	OutErr			; Error message
+		MOV	DX,OFFSET TmpData.ComnIni.IniFile
+		CALL	OutErr
+		MOV	DX,OFFSET ErrIni_S
+		CALL	OutErr
+		MOV	SI,OFFSET DefInit	; Default init
+		MOV	DI,OFFSET TmpData.ComnIni
+		MOV	CX,DefBlock
+		REP	MOVSB
+		MOV	SI,OFFSET DefSwitches
+		MOV	CX,LenSwtch+2
+		REP	MOVSB
+		MOV	SI,OFFSET DefDescr
+		MOV	CX,LenStr+2
+		PUSH	CX
+		REP	MOVSB
+		POP	CX
+		MOV	SI,OFFSET DefDirInfo
+		REP	MOVSB
+		MOV	SI,OFFSET DefWCB
+		MOV	DI,OFFSET TmpData.WCB1sav
+		MOV	CX,WCBini
+		PUSH	DI
+		PUSH	CX
+		REP	MOVSB
+		MOV	AH,19h
+		INT	21h
+		MOV	DL,AL
+		INC	DX
+		ADD	AL,'A'
+		MOV	DI,OFFSET TmpData.WCB1sav.WinShortPath
+		STOSB
+		MOV	AX,'\:'
+		STOSW
+		MOV	SI,DI
+		MOV	AL,0
+		STOSB
+		MOV	AH,47h
+		INT	21h
+		POP	CX
+		POP	SI
+		MOV	DI,OFFSET TmpData.WCB2sav
+		REP	MOVSB
+		MOV	DS:TmpData.WCB1sav.Visible,CL
+
+;------------------------- Read *.EXT --------------------------
+Init65:		POP	DX
+		POP	DI
+		MOV	SI,OFFSET Ext_F		; Read VC.EXT
+		MOV	BP,OFFSET TmpExt
+		CALL	ReadExt
+		MOV	AX,BP
+		SUB	AX,OFFSET TmpData
+		MOV	DS:TmpData.ComnIni.ArchPoint,AX
+		MOV	SI,OFFSET Arch_F	; Read VCARCH.EXT
+		CALL	ReadExt
+		MOV	AX,BP
+		SUB	AX,OFFSET TmpData
+		MOV	DS:TmpData.ComnIni.FiltsPoint,AX
+		MOV	SI,OFFSET Filter_F	; Read VCFILTER.EXT
+		CALL	ReadExt
+		MOV	AX,BP
+		SUB	AX,OFFSET TmpData
+		MOV	DS:TmpData.ComnIni.HistPoint,AX
+		MOV	DI,BP			; Check size of memory
+		MOV	AX,2*13
+		MUL	DS:TmpData.ComnIni.MinFiles
+		OR	DX,DX
+		JNE	Init26
+		ADD	AX,DI
+		JC	Init26
+		ADD	AX,DS:TmpData.ComnIni.LenHistory
+		JC	Init26
+		ADD	AX,DS:TmpData.ComnIni.LenCmdLn
+		JC	Init26
+		ADD	AX,LenStk
+		JC	Init26
+		CMP	AX,SP
+		JAE	Init26
+		XOR	AX,AX
+		STOSW
+		MOV	CX,DI
+		SUB	CX,OFFSET TmpData
+		MOV	DS:TmpData.ComnIni.FilesPoint,CX
+		MOV	DS:TmpData.ComnIni.CmdLnPoint,CX
+
+;-------------------- Command line switches --------------------
+		.CONST
+Help_S		DB	13,10,'Usage:     VC [/switches] [startup command]'
+		DB	13,10
+		DB	13,10,'Switches:  /?             - help screen'
+		DB	13,10,'           /std           - force DOS memory mode'
+		DB	13,10,'           /swap  /noswap - force or disable swap mode'
+		DB	13,10,'           /EMS   /noEMS  - force or disable EMS mode'
+		DB	13,10,'           /XMS   /noXMS  - force or disable XMS mode'
+		DB	13,10,'           /small /big    - force small or big mode when EMS or XMS not used'
+		DB	13,10,'           /TSR   /noTSR  - enable or disable TSR manager'
+		DB	13,10,'           /2E    /no2E   - enable or disable using INT 2E to run commands'
+		DB	13,10,'           /BW    /LCD    - set black & white or LCD palette'
+		DB	13,10,'           /nozoom        - disable zooming boxes'
+		DB	13,10,'           /ini:<file>    - use <file> instead of VC.INI'
+		DB	13,10
+		DB	13,10,'Press Shift to skip startup command'
+		DB	13,10,0
+BadKey_S	DB	13,10,'Invalid switches'
+		DB	13,10,0
+Sequence_S	DB	13,10,'Invalid sequence of switches'
+		DB	13,10,0
+Keys_S		DB	'?'	,0
+		DB	'STD'	,0
+		DB	'SWAP'	,0
+		DB	'EMS'	,0
+		DB	'XMS'	,0
+		DB	'NOSWAP',0
+		DB	'NOEMS'	,0
+		DB	'NOXMS'	,0
+		DB	'SMALL'	,0
+		DB	'BIG'	,0
+		DB	'TSR'	,0
+		DB	'NOTSR'	,0
+		DB	'2E'	,0
+		DB	'NO2E'	,0
+		DB	'BW'	,0
+		DB	'LCD'	,0
+		DB	'NOZOOM',0
+IniKey_S	DB	'INI:'	,0
+		DB	0
+
+		.DATA
+KeyTable	DW	0000h, 0183h,0FFFFh, Init77
+		DW	0000h, 0200h, 001Fh, KeyStd
+		DW	0000h, 0400h, 003Fh, KeySwap
+		DW	0000h, 0800h, 035Fh, KeyEMS
+		DW	0000h, 1000h, 039Fh, KeyXMS
+		DW	0000h, 2000h, 0025h, KeyNoSwap
+		DW	0000h, 4000h, 0049h, KeyNoEMS
+		DW	0000h, 8000h, 0091h, KeyNoXMS
+		DW	0001h, 0000h, 0319h, KeySmall
+		DW	0002h, 0000h, 0319h, KeyBig
+		DW	0010h, 0000h, 3001h, KeyTSR
+		DW	0020h, 0000h, 3001h, KeyNoTSR
+		DW	0040h, 0000h,0C001h, Key2E
+		DW	0080h, 0000h,0C001h, KeyNo2E
+		DW	0100h, 0003h, 0001h, KeyBW
+		DW	0200h, 0003h, 0001h, KeyLCD
+		DW	0400h, 0004h, 0001h, KeyNoZoom
+		DW	0800h, 0008h, 0001h, KeyIni
+
+		.CODE
+		PUSH	DI
+		XOR	BP,BP
+		XOR	DL,DL
+		MOV	SI,81h
+Init71:		LODSB
+		CMP	AL,13
+		JE	Init78
+		CMP	AL,9
+		JE	Init71
+		CMP	AL,' '
+		JE	Init71
+		CMP	AL,'/'
+		JNE	Init78
+		MOV	DI,OFFSET Keys_S
+		MOV	BX,OFFSET KeyTable
+Init72:		CALL	CmpLines
+		JE	Init74
+		ADD	BX,8
+		MOV	AL,0
+		MOV	CH,0FFh
+		REPNE	SCASB
+		CMP	AL,DS:[DI]
+		JNE	Init72
+Init73:		MOV	DX,OFFSET BadKey_S
+		MOV	AL,InvalidKey_E
+		JMP	Init76
+Init74:		TEST	DL,DS:[BX+1]
+		JNZ	Init75
+		MOV	AL,DS:[BX+3]
+		MOV	AH,DS:[BX+0]
+		TEST	BP,AX
+		JNZ	Init75
+		OR	DL,DS:[BX+2]
+		OR	BP,DS:[BX+4]
+		JMP	DS:[BX+6]
+Init75:		MOV	DX,OFFSET Sequence_S
+		MOV	AL,KeySequence_E
+Init76:		CALL	OutErr
+		JMP	Init85
+Init77:		LODSB
+		CMP	AL,13
+		JE	Init78
+		CMP	AL,9
+		JE	Init71
+		CMP	AL,' '
+		JE	Init71
+		CMP	AL,'/'
+		JNE	Init73
+		DEC	SI
+		JMP	Init71
+Init78:		DEC	SI
+		JMP	Init79
+KeyStd:		MOV	DS:rLocation,0
+		JMP	Init77
+KeySwap:	MOV	DS:rLocation,1
+		JMP	Init77
+KeyEMS:		MOV	DS:rLocation,3
+		JMP	Init77
+KeyXMS:		MOV	DS:rLocation,2
+		JMP	Init77
+KeyNoSwap:	MOV	DS:TmpData.ComnIni.UseSwap,0
+		JMP	Init77
+KeyNoEMS:	MOV	DS:TmpData.ComnIni.UseEMS,0
+		JMP	Init77
+KeyNoXMS:	MOV	DS:TmpData.ComnIni.UseXMS,0
+		JMP	Init77
+KeySmall:	MOV	DS:TmpData.ComnIni.LoadFl,1
+		JMP	Init77
+KeyBig:		MOV	DS:TmpData.ComnIni.LoadFl,0
+		JMP	Init77
+KeyTSR:		MOV	DS:TmpData.ComnIni.ChkTSR,1
+		JMP	Init77
+KeyNoTSR:	MOV	DS:TmpData.ComnIni.ChkTSR,0
+		JMP	Init77
+Key2E:		MOV	DS:TmpData.ComnIni.ExecTyp,1
+		JMP	Init77
+KeyNo2E:	MOV	DS:TmpData.ComnIni.ExecTyp,0
+		JMP	Init77
+KeyBW:		MOV	DS:TmpData.ComnIni.ColTyp,0
+		JMP	Init77
+KeyLCD:		MOV	DS:TmpData.ComnIni.ColTyp,2
+		JMP	Init77
+KeyNoZoom:	MOV	DS:TmpData.ComnIni.ZoomWin,0
+		JMP	Init77
+KeyIni:		LODSB
+		CMP	AL,13
+		JE	Init78
+		CMP	AL,9
+		JE	Init71
+		CMP	AL,' '
+		JE	Init71
+		CMP	AL,'/'
+		JNE	KeyIni
+		DEC	SI
+		JMP	Init71
+Init79:		POP	DI
+
+;------------------------ Auto command -------------------------
+		.CONST
+SkipCmd_S	DB	13,10, 'Skipping startup command.'
+		DB	13,10, 0
+
+		.CODE
+		MOV	BX,DI
+		CMP	BYTE PTR DS:[SI],13
+		JE	Init84
+		MOV	AH,2
+		INT	16h
+		TEST	AL,3
+		JZ	Init80
+		PUSH	DX
+		MOV	DX,OFFSET SkipCmd_S
+		CALL	OutStd
+		POP	DX
+		JMP	Init84
+Init80:		MOV	CX,LenCmdLine
+		CMP	DS:TmpData.ComnIni.ExecTyp,0
+		JNZ	Init83
+		PUSH	SI
+		MOV	SI,OFFSET TmpData.ComnIni.Switches
+Init81:		LODSB
+		CMP	AL,0
+		JE	Init82
+		STOSB
+		DEC	CX
+		JMP	Init81
+Init82:		MOV	AL,' '
+		STOSB
+		DEC	CX
+		POP	SI
+Init83:		LODSB
+		CMP	AL,13
+		JE	Init84
+		STOSB
+		LOOP	Init83
+Init84:		XOR	AX,AX
+		STOSW
+		SUB	DI,OFFSET TmpData
+		MOV	DS:DataLength,DI
+		TEST	DL,80h			; Output help screen
+		JZ	Init86
+		CMP	DS:[BX],AL
+		JNE	Init75
+		MOV	AL,0
+Init85:		PUSH	AX
+		MOV	DX,OFFSET Help_S
+		CALL	OutStd
+		POP	AX
+		MOV	AH,4Ch
+		INT	21h
+
+;-------------------- Initialize main data ---------------------
+Init86:		MOV	DS:OvlPrmPoint.Segm,CS
+		MOV	DS:rEPB.CmdLine.Segm,DS
+		MOV	DS:rEPB.FCB1.Segm,DS
+		MOV	DS:rEPB.FCB2.Segm,DS
+		MOV	BX,OFFSET TmpData.ComnIni
+		MOV	SI,OFFSET TmpData.WCB1sav
+		MOV	DI,OFFSET TmpData.WCB2sav
+		MOV	AX,OFFSET ArcFiles
+		MOV	DS:[SI].DiskBuf,AX
+		MOV	DS:[DI].DiskBuf,AX
+		MOV	DS:[SI].EndBuf,AX
+		MOV	DS:[DI].EndBuf,AX
+		XOR	AX,AX
+		MOV	DS:[SI].FileCur,AX
+		MOV	DS:[DI].FileCur,AX
+		MOV	DS:[SI].FileFirst,AX
+		MOV	DS:[DI].FileFirst,AX
+		MOV	DS:[SI].CrnPath,AL
+		MOV	DS:[DI].CrnPath,AL
+		MOV	DS:[SI].ArcPnt,AX
+		MOV	DS:[DI].ArcPnt,AX
+		MOV	DS:[BX].BytesInSwap,AX
+		MOV	DS:[BX].SwapWin,AL
+		MOV	DS:[BX].TransTblNumb,AL
+		MOV	WORD PTR DS:[BX].SourceFile,AX
+		MOV	WORD PTR DS:[BX].TargetFile,AX
+		MOV	WORD PTR DS:[BX].SrchStr,AX
+		MOV	WORD PTR DS:[BX].GotoOffset,AX
+		MOV	DS:[BX].RestoreMode,AX
+		MOV	DS:[BX].ReleaseData,OFFSET ReleaseProc
+		MOV	DS:[BX].LastMnu,1
+		DEC	AX
+		MOV	DS:[BX].TempDirNumb,AX
+		MOV	DS:[BX].List1numb,AX
+		MOV	DS:[BX].List2numb,AX
+		MOV	DS:[BX].MouseX,AX
+		MOV	DS:[BX].MouseY,AX
+		MOV	AL,DS:[BX].AutoMnu
+		MOV	DS:[BX].MenuFl,AL
+		MOV	SI,OFFSET Mask_S+1
+		LEA	DI,[BX].SelMas
+		MOV	CX,5
+		REP	MOVSB
+		MOV	SI,OFFSET Mask_S
+		LEA	DI,[BX].FindStr
+		MOV	CL,6
+		REP	MOVSB
+		PUSH	BX
+		MOV	AH,0Fh
+		INT	10h
+		POP	BX
+		MOV	DS:[BX].ScrMod,AL
+		MOV	AL,DS:[BX].ChkTSR
+		MOV	DS:rChkTSR,AL
+		LEA	DI,[BX].TempDir
+		MOV	SI,OFFSET TmpPath
+		MOV	CX,LenPath+12
+		REP	MOVSB
+
+;------------------- Choose memoty location --------------------
+		.CONST
+DrvName		DB	'EMMXXXX0'
+NameCode_S	DB	'VC0 code'
+NameData_S	DB	'VC0 data'
+LoadEMS_S	DB	13,10, 'þ Using EMS',0
+LoadXMS_S	DB	13,10, 'þ Using XMS',0
+LoadSwap_S	DB	13,10, 'þ Using swap file',0
+TsrManager_S	DB	13,10, 'þ TSR manager is enabled'
+		DB	13,10, 0
+EMSnotPresent_S	DB	13,10, 'Expanded Memory Manager not present.'
+		DB	13,10, 0
+VersionEMS_S	DB	13,10, 'This program requires EMS 4.0.'
+		DB	13,10, 0
+InsuffEMS_S	DB	13,10, 'Insufficient EMS space.'
+		DB	13,10, 0
+XMSnotPresent_S	DB	13,10, 'Extended Memory Manager not present.'
+		DB	13,10, 0
+VersionXMS_S	DB	13,10, 'This program requires XMS 2.0 or higher.'
+		DB	13,10, 0
+InsuffXMS_S	DB	13,10, 'Insufficient XMS space.'
+		DB	13,10, 0
+ErrorXMS_S	DB	13,10, 'Extended Memory status error.'
+		DB	13,10, 0
+SwapError_S	DB	13,10, 'Error writing swap file.'
+		DB	13,10, 0
+ErrorInOvl_S	DB	13,10, 'Error reading overlay file.'
+		DB	13,10, 0
+
+		.CODE
+		MOV	DS:BreakProc,0CFh		; Disable break
+		CALL	SetBreak
+		MOV	BP,BX
+		XOR	DI,DI
+		MOV	DS:TmpCode,DI
+		CMP	DS:rLocation,1
+		JB	Load40
+		JE	Load31
+		CMP	DS:rLocation,3
+		JB	Load21
+		JE	Load00
+
+;---------------------- Check EMS mode -------------------------
+		CMP	DS:[BP].UseEMS,0
+		JZ	Load20
+Load00:		PUSH	ES			; Check EMS manager
+		PUSH	DI
+		MOV	AX,3567h
+		INT	21h
+		MOV	DI,0Ah
+		MOV	SI,OFFSET DrvName
+		MOV	CX,8
+		REPE	CMPSB
+		POP	DI
+		POP	ES
+		MOV	DX,OFFSET EMSnotPresent_S
+		JNE	Load11
+		MOV	CX,8000h		; Get EMS manager status
+Load01:		MOV	AH,40h
+		INT	67h
+		OR	AH,AH
+		JE	Load03
+		CMP	AH,82h
+		LOOPE	Load01
+Load02:		MOV	DX,OFFSET ErrorEMS_S
+		JMP	Load11
+Load03:		MOV	AH,46h			; Get EMS version
+		CALL	CallEMS
+		JNE	Load02
+		MOV	DX,OFFSET VersionEMS_S
+		CMP	AL,40h
+		JB	Load11
+		MOV	AH,41h			; Get page frame segment
+		CALL	CallEMS
+		JNE	Load02
+		MOV	DS:PageFrame,BX
+		CALL	Load80			; Load header of overlay
+		JC	Load11
+		MOV	BX,DI			; Allocate code handle
+		DEC	BX
+		MOV	CL,10
+		SHR	BX,CL
+		INC	BX
+		MOV	AH,43h
+		CALL	CallEMS
+		JE	Load05
+Load04:		CMP	AH,86h
+		JBE	Load02
+		MOV	DX,OFFSET InsuffEMS_S
+		JMP	Load11
+Load05:		MOV	DS:CodeHandle,DX
+		MOV	SI,OFFSET NameCode_S
+Load06:		MOV	AX,5301h
+		CALL	CallEMS
+		CMP	AH,0A1h
+		JNE	Load07
+		INC	BYTE PTR DS:[SI+2]
+		CMP	BYTE PTR DS:[SI+2],'9'
+		JBE	Load06
+Load07:		PUSH	DI			; Allocate data handle
+		CALL	Load82
+		MOV	AX,2*13
+		MUL	DS:[BP].MinFiles
+		ADD	AX,DS:[BP].HistPoint
+		ADD	AX,DS:[BP].LenHistory
+		ADD	AX,DS:[BP].LenCmdLn
+		ADD	AX,DI
+		ADD	AX,LenSubsEMS-NumCalls
+		POP	DI
+		CMP	DS:rChkTSR,0
+		JE	Load08
+		ADD	AX,1024
+Load08:		DEC	AX
+		MOV	CL,14
+		SHR	AX,CL
+		INC	AX
+		MOV	DS:[BP].NormalSize,AX
+		MOV	BX,AX
+		MOV	AH,43h
+		CALL	CallEMS
+		JNE	Load04
+		MOV	DS:DataHandle,DX
+		MOV	AL,DS:NameCode_S[2]
+		CMP	AL,'9'
+		JA	Load09
+		MOV	SI,OFFSET NameData_S
+		MOV	DS:[SI+2],AL
+		MOV	AX,5301h
+		CALL	CallEMS
+Load09:		CALL	Load81			; Load and move code
+		JC	Load11
+		DEC	AX
+		MOV	CL,6
+		SHR	AX,CL
+		INC	AX
+		MOV	CX,AX
+		MOV	DX,DS:CodeHandle
+		MOV	AH,47h
+		CALL	CallEMS
+		JNE	Load02
+		XOR	SI,SI
+		XOR	BX,BX
+		MOV	DI,DS:TmpCode
+Load10:		MOV	AX,4400h
+		CALL	CallEMS
+		JNE	Load02
+		PUSH	DS
+		PUSH	ES
+		PUSH	DI
+		PUSH	CX
+		MOV	ES,DS:PageFrame
+		MOV	DS,DI
+		XOR	SI,SI
+		XOR	DI,DI
+		MOV	CX,2000h
+		REP	MOVSW
+		POP	CX
+		POP	DI
+		POP	ES
+		POP	DS
+		ADD	DI,400h
+		INC	BX
+		LOOP	Load10
+		MOV	AH,48h
+		CALL	CallEMS
+		JNE	Load02
+		MOV	DX,OFFSET LoadEMS_S
+		MOV	SI,OFFSET SubsEMS
+		MOV	CX,LenSubsEMS
+		MOV	AL,3
+		JMP	Load41
+Load11:		PUSH	DX			; Error
+		MOV	DX,DS:CodeHandle
+		OR	DX,DX
+		JE	Load12
+		MOV	AH,45h
+		CALL	CallEMS
+Load12:		MOV	DX,DS:DataHandle
+		OR	DX,DX
+		JE	Load13
+		MOV	AH,45h
+		CALL	CallEMS
+Load13:		POP	DX
+		CMP	DS:rLocation,3
+		JNE	Load20
+		MOV	AL,InitEMS_E
+		JMP	Load37
+
+;----------------------- Check XMS mode ------------------------
+Load20:		CMP	DS:[BP].UseXMS,0
+		JZ	Load30
+		MOV	DS:CodeHandle,0
+		MOV	DS:DataHandle,0
+Load21:		MOV	AX,4300h		; Get XMS address
+		INT	2Fh
+		MOV	DX,OFFSET XMSnotPresent_S
+		CMP	AL,80h
+		JNE	Load27
+		PUSH	ES
+		MOV	AX,4310h
+		INT	2Fh
+		MOV	DS:ControlXMS.Offs,BX
+		MOV	DS:ControlXMS.Segm,ES
+		POP	ES
+		MOV	AH,0			; Check XMS version
+		CALL	DS:ControlXMS
+		MOV	DX,OFFSET VersionXMS_S
+		CMP	AH,2
+		JB	Load27
+		CALL	Load80			; Load overlay header
+		JC	Load27
+		MOV	DX,DI			; Allocate code handle
+		DEC	DX
+		MOV	CL,6
+		SHR	DX,CL
+		INC	DX
+		MOV	AH,9
+		CALL	DS:ControlXMS
+		CMP	AX,1
+		JNE	Load23
+		MOV	DS:CodeHandle,DX
+		MOV	AX,2*13			; Allocate data handle
+		MUL	DS:[BP].MinFiles
+		ADD	AX,DS:[BP].HistPoint
+		ADD	AX,DS:[BP].LenHistory
+		ADD	AX,DS:[BP].LenCmdLn
+		CMP	DS:rChkTSR,0
+		JE	Load22
+		ADD	AX,1024
+Load22:		DEC	AX
+		MOV	CL,10
+		SHR	AX,CL
+		INC	AX
+		MOV	DS:[BP].NormalSize,AX
+		MOV	DX,AX
+		MOV	AH,9
+		CALL	DS:ControlXMS
+		CMP	AX,1
+		JE	Load25
+Load23:		MOV	DX,OFFSET InsuffXMS_S
+		CMP	BL,0A0h
+		JE	Load27
+Load24:		MOV	DX,OFFSET ErrorXMS_S
+		JMP	Load27
+Load25:		MOV	DS:DataHandle,DX
+		MOV	SI,OFFSET ExtMove	; Move data
+		MOV	AX,DS:DataLength
+		DEC	AX
+		OR	AL,1
+		INC	AX
+		MOV	DS:[SI].LenBlk.Lo,AX
+		XOR	AX,AX
+		MOV	DS:[SI].LenBlk.Hi,AX
+		MOV	DS:[SI].SourceHandle,AX
+		MOV	DS:[SI].SourceOffset.Offs,OFFSET TmpData
+		MOV	DS:[SI].SourceOffset.Segm,DS
+		MOV	DS:[SI].DestHandle,DX
+		MOV	DS:[SI].DestOffset.Hi,AX
+		CMP	DS:rChkTSR,AL
+		JZ	Load26
+		MOV	AX,1024
+Load26:		MOV	DS:[SI].DestOffset.Lo,AX
+		MOV	AH,0Bh
+		CALL	DS:ControlXMS
+		CMP	AX,1
+		JNE	Load24
+		CALL	Load81			; Load and move code
+		JC	Load27
+		MOV	BL,AH
+		MOV	BH,0
+		MOV	AH,AL
+		MOV	AL,0
+		MOV	SI,OFFSET ExtMove
+		MOV	DS:[SI].LenBlk.Lo,AX
+		MOV	DS:[SI].LenBlk.Hi,BX
+		MOV	AX,DS:TmpCode
+		MOV	DS:[SI].SourceOffset.Offs,0
+		MOV	DS:[SI].SourceOffset.Segm,AX
+		MOV	AX,DS:CodeHandle
+		MOV	DS:[SI].DestHandle,AX
+		XOR	AX,AX
+		MOV	DS:[SI].DestOffset.Lo,AX
+		MOV	DS:[SI].DestOffset.Hi,AX
+		MOV	AH,0Bh
+		CALL	DS:ControlXMS
+		CMP	AX,1
+		JNE	Load24
+		MOV	DX,OFFSET LoadXMS_S
+		MOV	SI,OFFSET SubsXMS
+		MOV	CX,LenSubsXMS
+		MOV	AL,2
+		JMP	Load41
+Load27:		PUSH	DX			; Error
+		CALL	DoExitXMS
+		POP	DX
+		CMP	DS:rLocation,2
+		JNE	Load30
+		MOV	AL,InitXMS_E
+		JMP	Load37
+
+;---------------------- Check swap mode ------------------------
+Load30:		CMP	DS:[BP].UseSwap,0
+		JZ	Load40
+Load31:		MOV	DX,OFFSET TmpPath	; Open swap file
+		MOV	DI,DX
+		MOV	CH,0FFh
+		MOV	AL,0
+		REPNE	SCASB
+		DEC	DI
+Load32:		MOV	CX,20h
+		MOV	AH,5Bh
+		INT	21h
+		JNC	Load34
+		CMP	AX,50h
+		JNE	Load36
+		MOV	SI,DI
+		MOV	CX,3
+Load33:		DEC	SI
+		INC	BYTE PTR DS:[SI]
+		CMP	BYTE PTR DS:[SI],'9'
+		JBE	Load32
+		MOV	BYTE PTR DS:[SI],'0'
+		LOOP	Load33
+		JMP	Load36
+Load34:		MOV	BX,AX			; Write data to swap file
+		MOV	CX,DS:DataLength
+		MOV	DX,OFFSET TmpData
+		MOV	AH,40h
+		INT	21h
+		PUSHF
+		PUSH	AX
+		MOV	AH,3Eh
+		INT	21h
+		POP	BX
+		POP	DX
+		JC	Load35
+		MOV	AX,BX
+		PUSH	DX
+		POPF
+		JC	Load35
+		CMP	AX,CX
+		JNE	Load35
+		MOV	DX,OFFSET LoadSwap_S
+		MOV	SI,OFFSET SubsSwap
+		MOV	CX,LenSubsSwap
+		MOV	AL,1
+		JMP	Load41
+Load35:		MOV	DX,OFFSET TmpPath	; Delete swap file
+		MOV	AH,41h
+		INT	21h
+Load36:		CMP	DS:rLocation,1
+		JNE	Load40
+		MOV	DX,OFFSET SwapError_S
+		MOV	AL,InitSwap_E
+Load37:		PUSH	AX			; Error
+		CALL	OutErr
+		JMP	Exit04
+
+;------------------------ Standard mode ------------------------
+Load40:		MOV	DX,OFFSET Empty_S
+		MOV	SI,OFFSET SubsRAM
+		MOV	CX,LenSubsRAM
+		MOV	AL,0
+
+Load41:		MOV	DS:rLocation,AL
+		CALL	OutStd			; Output status
+		MOV	DX,OFFSET TsrManager_S
+		CMP	DS:rChkTSR,0
+		JNZ	Load42
+		MOV	DX,OFFSET CrLf_S
+		CMP	DS:rLocation,0
+		JNZ	Load42
+		MOV	DX,OFFSET Empty_S
+Load42:		CALL	OutStd
+		MOV	AX,DS:TmpCode		; Deallocate TmpCode seg
+		OR	AX,AX
+		JE	Load43
+		PUSH	ES
+		MOV	ES,AX
+		MOV	AH,49h
+		INT	21h
+		POP	ES
+Load43:		MOV	BX,BP
+
+;----------------------- Move subroutines ----------------------
+		CALL	Load82
+		PUSH	DI			; Init Call Table
+		PUSH	CX
+		MOV	CX,NumCalls SHR 1
+		MOV	DX,DI
+		SUB	DX,SI
+		SUB	DX,CX
+		SUB	DX,CX
+		MOV	DI,OFFSET CallTable
+Load44:		LODSW
+		ADD	AX,DX
+		STOSW
+		LOOP	Load44
+		POP	CX
+		POP	DI
+		SUB	CX,NumCalls		; Move subs
+		MOV	AX,DI
+		ADD	AX,CX
+		MOV	DS:DataPoint,AX
+		CMP	SI,DI
+		JAE	Load45
+		MOV	DI,AX
+		ADD	SI,CX
+		DEC	SI
+		DEC	DI
+		STD
+Load45:		REP	MOVSB
+		CLD
+
+;----------------------- Init TSR manager ----------------------
+		PUSH	AX
+		MOV	AX,OFFSET Exit01
+		XCHG	AX,DS:[0Ah].Offs
+		MOV	DS:Vect22.Offs,AX
+		MOV	AX,DS
+		XCHG	AX,DS:[0Ah].Segm
+		MOV	DS:Vect22.Segm,AX
+		CMP	DS:rChkTSR,CL
+		JZ	Load46
+		MOV	DS:Counter,CX
+		MOV	DS:ReleaseProc,OFFSET Release
+		PUSH	ES
+		PUSH	BX
+		MOV	AX,3521h		; Hook INT 21h
+		INT	21h
+		MOV	DS:Vect21.Offs,BX
+		MOV	DS:Vect21.Segm,ES
+		MOV	DX,OFFSET New21
+		CALL	SetVect21
+		MOV	AX,3527h		; Hook INT 27h
+		INT	21h
+		MOV	DS:Vect27.Offs,BX
+		MOV	DS:Vect27.Segm,ES
+		MOV	DX,OFFSET New27
+		MOV	AH,25h
+		INT	21h
+		POP	BX
+		POP	ES
+Load46:		POP	AX
+
+;----------------------- Start EMS mode ------------------------
+		CMP	DS:rLocation,2
+		JBE	Load60
+		PUSH	AX			; Init vars in conv memory
+		MOV	DI,OFFSET Vect21EMS
+		MOV	SI,OFFSET Vect21
+		MOVSW
+		MOVSW
+		MOVSW
+		MOVSW
+		MOV	AX,DS:DataHandle
+		STOSW
+		MOV	AX,DS:CodeHandle
+		STOSW
+		MOV	DI,OFFSET ProcsEMS	; Move terminate code
+		MOV	SI,OFFSET Load55
+		MOV	CX,Load56-Load55
+		REP	MOVSB
+		POP	CX
+		MOV	ES,DS:PageFrame
+		MOV	DS:rEPB.CmdLine.Segm,ES
+		MOV	DS:OvlPrmPoint.Segm,ES
+		PUSH	DI			; Move code from RAM to EMS
+		PUSH	SI
+		MOV	DX,DS:DataHandle
+		MOV	AH,47h
+		CALL	CallEMS1
+		JNE	Load51
+		XOR	BX,BX
+		MOV	AX,4400h
+		CALL	CallEMS1
+		JNE	Load51
+		XOR	DI,DI
+		XOR	SI,SI
+		REP	MOVSB
+		ADD	SI,DS:DataLength	; Move data from RAM to EMS
+		MOV	CL,14
+		SHR	SI,CL
+		INC	SI
+		MOV	CX,SI
+		MOV	SI,OFFSET TmpData
+		XOR	BX,BX
+Load50:		MOV	AX,4400h
+		CALL	CallEMS1
+		JNE	Load51
+		PUSH	CX
+		MOV	CX,4000h
+		SUB	CX,DI
+		REP	MOVSB
+		XOR	DI,DI
+		POP	CX
+		INC	BX
+		LOOP	Load50
+		XOR	BX,BX
+		MOV	AX,4400h
+		CALL	CallEMS1
+		JNE	Load51
+		MOV	AX,ES
+		PUSH	DS
+		POP	ES
+		POP	SI
+		POP	DI
+		CMP	DS:rChkTSR,CL
+		JZ	Load63
+		PUSH	AX
+		MOV	CX,Load60-Load56
+		REP	MOVSB
+		MOV	DX,OFFSET New21EMS-Load55+ProcsEMS
+		CALL	SetVect21
+		MOV	DX,OFFSET New27EMS-Load55+ProcsEMS
+		MOV	AX,2527h
+		INT	21h
+		MOV	DS:[0Ah].Offs,OFFSET TerminateEMS-Load55+ProcsEMS
+		POP	AX
+		JMP	Load63
+Load51:		MOV	DX,OFFSET ErrorEMS_S
+		CALL	OutErr
+		MOV	AL,InitEMS_E
+		JMP	Exit00
+
+Load55:
+
+NewDoExitEMS	PROC	FAR
+		MOV	AH,48h			; Terminate code
+		CALL	CallEMS1
+		MOV	AH,45h
+		CALL	CallEMS1
+		POP	DX
+		MOV	AX,3301h
+		INT	21h
+		POP	BX
+		POP	CX
+		POP	AX
+		OR	CX,CX
+		JNE	@@Exit
+		MOV	AH,4Ch
+		INT	21h
+  @@Exit:	PUSH	CX
+		PUSH	BX
+		RETF
+NewDoExitEMS	ENDP
+
+TerminateEMS	PROC	FAR			; Abnormal termination
+		CALL	RestEMS
+		MOV	AX,OFFSET Exit01
+		PUSH	CS:PageFrame
+		PUSH	AX
+		RET
+TerminateEMS	ENDP
+
+NewExec21EMS	PROC	FAR			; Exec 21 and 2E code
+		MOV	AX,4B00h
+		INT	21h
+		CALL	RestEMS
+		RET
+NewExec21EMS	ENDP
+
+NewExec2EEMS	PROC	FAR
+		MOV	DS:StackPoint,SP
+		INT	2Eh
+		CALL	RestEMS
+		MOV	DS,CS:PageFrame
+		PUSH	CS
+		CLI
+		POP	SS
+		MOV	SP,DS:StackPoint
+		STI
+		RET
+NewExec2EEMS	ENDP
+
+RestEMS		PROC	NEAR
+		USES	AX
+		PUSHF
+		XOR	BX,BX
+		MOV	DX,CS:DataHandleEMS
+		MOV	AX,4400h
+		CALL	CallEMS1
+		POPF
+		RET
+RestEMS		ENDP
+
+CallEMS1	PROC	NEAR
+		PUSH	AX
+		INT	67h
+		CMP	AH,82h
+		JNE	@@Exit
+		POP	AX
+		JMP	CallEMS1
+  @@Exit:	INC	SP
+		INC	SP
+		OR	AH,AH
+		RET
+CallEMS1	ENDP
+
+Load56:
+
+New21EMS	PROC	FAR			; INT 21h
+		PUSHF
+		PUSH	CX
+		CMP	AH,31h
+		JE	@@Func31
+		CMP	AH,49h
+		JE	@@Func49
+		CMP	AH,4Bh
+		JNE	Old21EMS
+		MOV	CX,OFFSET ExeProg
+		CALL	ProcEMS
+		JMP	Old21EMS
+  @@Func31:	MOV	CX,OFFSET AddProg
+		CALL	ProcEMS
+		JNC	Old21EMS
+		MOV	AH,4Ch
+		JMP	Old21EMS
+  @@Func49:	MOV	CX,OFFSET FreeBlk
+		CALL	ProcEMS
+  Old21EMS:	POP	CX
+		POPF
+		JMP	CS:Vect21EMS
+New21EMS	ENDP
+
+New27EMS	PROC	FAR			; INT 27h
+		PUSH	CX
+		ADD	DX,0Fh
+		MOV	CL,4
+		SHR	DX,CL
+		MOV	CX,OFFSET AddProg
+		CALL	ProcEMS
+		JNC	@@Old27
+		MOV	AH,0
+		JMP	Old21EMS
+  @@Old27:	MOV	CL,4
+		SHL	DX,CL
+		POP	CX
+		JMP	CS:Vect27EMS
+New27EMS	ENDP
+
+ProcEMS		PROC	NEAR
+		USES	AX,BX
+		PUSH	DX
+		MOV	DX,CS:CodeHandleEMS
+		MOV	AH,47h
+		CALL	CallEMS1
+		JNE	@@Exit
+		XOR	BX,BX
+		MOV	DX,CS:DataHandleEMS
+		MOV	AX,4400h
+		CALL	CallEMS1
+		POP	DX
+		JNE	@@Restore
+		MOV	AX,OFFSET @@Restore-Load55+ProcsEMS
+		PUSH	CS
+		PUSH	AX
+		PUSH	CS:PageFrame
+		PUSH	CX
+		RETF
+  @@Restore:	PUSH	DX
+		MOV	DX,CS:CodeHandleEMS
+		MOV	AH,48h
+		CALL	CallEMS1
+  @@Exit:	POP	DX
+		RET
+ProcEMS		ENDP
+
+;----------------------- Start XMS mode ------------------------
+Load60:		JB	Load65
+		MOV	DI,AX
+		XOR	AX,AX
+		CMP	DS:rChkTSR,AL
+		JZ	Load61
+		MOV	AX,1024
+Load61:		MOV	DS:DataPoint,AX
+
+Load62:		MOV	AX,DS
+Load63:		MOV	BX,DI
+		ADD	BX,LenStk-1
+		OR	BL,0Fh
+		INC	BX
+		MOV	SP,BX
+		MOV	CL,4
+		SHR	BX,CL
+		MOV	SI,OFFSET Load71
+		MOV	CX,Load73-Load71
+		PUSH	DI
+		REP	MOVSB
+		RETN
+
+;----------------------- Start swap mode ------------------------
+Load65:		CMP	DS:rLocation,1
+		JNE	Load70
+		MOV	SI,OFFSET TmpPath
+		MOV	DI,AX
+Load66:		LODSB
+		STOSB
+		CMP	AL,0
+		JNE	Load66
+		JMP	Load62
+
+;----------------------- Start RAM mode ------------------------
+Load70:		MOV	DI,AX
+		MOV	AX,2*13
+		MUL	DS:[BX].MinFiles
+		ADD	AX,DS:[BX].HistPoint
+		ADD	AX,DS:[BX].LenHistory
+		ADD	AX,DS:[BX].LenCmdLn
+		MOV	BX,DI
+		ADD	BX,LenStk
+		MOV	DS:DataPoint,BX
+		MOV	SP,BX
+		ADD	BX,AX
+		DEC	BX
+		OR	BL,0Fh
+		INC	BX
+		MOV	DS:TmpData.ComnIni.NormalSize,BX
+		MOV	CL,4
+		SHR	BX,CL
+		MOV	SI,OFFSET Load71
+		MOV	CX,Load73-Load71
+		PUSH	DI
+		REP	MOVSB
+		MOV	SI,OFFSET TmpData
+		MOV	DI,DS:DataPoint
+		MOV	CX,DS:DataLength
+		MOV	AX,DS
+		RETN
+Load71:		MOV	BP,DS:TmpData.ComnIni.CmdLnPoint
+		MOV	DH,DS:TmpData.ComnIni.Prompt
+		MOV	DL,DS:TmpData.ComnIni.ExecTyp
+		CMP	DL,1
+		MOV	DL,0
+		ADC	DL,DL
+		JCXZ	Load72
+		REP	MOVSB
+Load72:		MOV	DS,AX
+		MOV	CX,DS:DataLength
+		MOV	AH,4Ah
+		INT	21h
+		MOV	SI,BP
+		MOV	BX,DX
+		MOV	AH,0
+		MOV	DX,1
+		MOV	BP,OFFSET Exec00
+		PUSH	DS
+		PUSH	BP
+		PUSH	DS
+		POP	ES
+		CLC
+		RETF
+Load73:
+
+;---------------------------------------------------------------
+;	Read header of overlay and allocate memory for code seg
+;		   DI - size of TmpCode
+;	Return:	   DI - size of TmpCode
+;---------------------------------------------------------------
+Load80		PROC	NEAR
+		OR	DI,DI
+		JNE	@@ChkMem
+		MOV	DX,OFFSET TmpOvlName
+		MOV	DI,DX
+		MOV	SI,DS:rOvlName
+		MOV	CX,DS:rOvlLength
+		CMP	CX,LenPath+12-4
+		JA	@@Error
+		MOV	DS,DS:[2Ch]
+		REP	MOVSB
+		PUSH	CS
+		POP	DS
+		MOV	SI,OFFSET OvlExt_F
+		MOV	CX,4
+		REP	MOVSB
+		XOR	DI,DI
+		MOV	AX,3D40h
+		INT	21h
+		JC	@@Error
+		MOV	BX,AX
+		MOV	DX,DS:OvlOffset.Lo
+		MOV	CX,DS:OvlOffset.Hi
+		MOV	AX,4200h
+		INT	21h
+		JC	@@ExitErr
+		MOV	DX,OFFSET TmpData
+		ADD	DX,DS:DataLength
+		MOV	SI,DX
+		MOV	CX,1Ch
+		MOV	AH,3Fh
+		INT	21h
+  @@ExitErr:	PUSHF
+		MOV	DX,AX
+		MOV	AH,3Eh
+		INT	21h
+		POP	BX
+		JC	@@Error
+		PUSH	BX
+		POPF
+		JC	@@Error
+		CMP	DX,CX
+		JNE	@@Error
+		CMP	WORD PTR DS:[SI],'ZM'
+		JNE	@@Error
+		MOV	DI,DS:[SI+4]
+		MOV	CL,5
+		SHL	DI,CL
+  @@ChkMem:	CMP	DS:TmpCode,0
+		JNE	@@Exit
+		MOV	BX,SP
+		DEC	BX
+		MOV	CL,4
+		SHR	BX,CL
+		INC	BX
+		INC	BX
+		MOV	AH,4Ah
+		INT	21h
+		MOV	BX,DI
+		MOV	AH,48h
+		INT	21h
+		MOV	DX,OFFSET MemoryErr_S
+		JC	@@Exit
+		MOV	DS:TmpCode,AX
+  @@Exit:	RET
+  @@Error:	MOV	DX,OFFSET ErrorInOvl_S
+		STC
+		RET
+Load80		ENDP
+
+;---------------------------------------------------------------
+;	Read code from overlay
+;---------------------------------------------------------------
+Load81		PROC	NEAR
+		PUSH	DS
+		PUSH	DI
+		MOV	DX,OFFSET TmpOvlName
+		MOV	AX,3D40h
+		INT	21h
+		JC	@@Exit
+		MOV	BX,AX
+		MOV	DX,DS:OvlOffset.Lo
+		MOV	CX,DS:OvlOffset.Hi
+		MOV	AX,4200h
+		INT	21h
+		JC	@@ExitErr
+		MOV	SI,OFFSET TmpData
+		ADD	SI,DS:DataLength
+		MOV	DX,DS:[SI+4]
+		SHL	DX,1
+		MOV	DS:CodeLength,DX
+		MOV	CL,4
+		SHL	DX,CL
+		MOV	AX,DS:[SI+10h]
+		DEC	AX
+		SHR	AX,CL
+		INC	AX
+		ADD	AX,DS:[SI+0Eh]
+		CMP	AX,DX
+		JAE	@@BlockSize
+		MOV	AX,DX
+  @@BlockSize:	ADD	AX,10h
+		MOV	DS:DS:CodeSegLength,AX
+		MOV	AX,DS:[SI+8]
+		SUB	DX,AX
+		MOV	DS:RelocPoint,DX
+		SHL	AX,CL
+		MOV	CX,AX
+		MOV	SI,DX
+		MOV	DI,DS:TmpCode
+		ADD	DX,DI
+		MOV	DS,DX
+		XOR	DX,DX
+		MOV	AH,3Fh
+		INT	21h
+		JC	@@ExitErr
+  @@NextBlock:	MOV	CX,0FFF0h
+		TEST	SI,0F000h
+		JNZ	@@Read
+		MOV	AX,SI
+		MOV	CL,4
+		SHL	AX,CL
+		MOV	CX,AX
+  @@Read:	MOV	DS,DI
+		MOV	AH,3Fh
+		INT	21h
+		JC	@@ExitErr
+		CMP	AX,CX
+		JNE	@@EndRead
+		MOV	CL,4
+		SHR	AX,CL
+		ADD	DI,AX
+		SUB	SI,AX
+		JA	@@NextBlock
+  @@EndRead:	CLC
+  @@ExitErr:	PUSHF
+		MOV	AH,3Eh
+		INT	21h
+		POP	BX
+		JC	@@Exit
+		PUSH	BX
+		POPF
+  @@Exit:	POP	DI
+		POP	DS
+		MOV	DX,OFFSET ErrorInOvl_S
+		MOV	AX,DS:CodeLength
+		RET
+Load81		ENDP
+
+;---------------------------------------------------------------
+;	Return:	   DI - address for move subs
+;---------------------------------------------------------------
+Load82		PROC	NEAR
+		MOV	DI,OFFSET BegRelease
+		CMP	DS:rChkTSR,0
+		JZ	@@Exit
+		MOV	DI,OFFSET PrgList
+		MOV	AL,DS:[BX].MaxTSRs
+		MOV	AH,0
+		ADD	AX,AX
+		ADD	DI,AX
+  @@Exit:	RET
+Load82		ENDP
+
+;---------------------------------------------------------------
+;	Read file
+;		DS:BP - buffer
+;		DS:DX - full name
+;		   CX - length
+;	Return:	   CY - if error
+;---------------------------------------------------------------
+ReadFile	PROC	NEAR
+		MOV	AX,3D40h
+		INT	21h
+		JC	@@Exit
+		MOV	BX,AX
+		MOV	DX,BP
+		MOV	AH,3Fh
+		INT	21h
+		PUSHF
+		PUSH	AX
+		MOV	AH,3Eh
+		INT	21h
+		POP	AX
+		POP	DX
+		JC	@@Exit
+		PUSH	DX
+		POPF
+  @@Exit:	RET
+ReadFile	ENDP
+
+;---------------------------------------------------------------
+;	Read extension file
+;		DS:SI - filename
+;		DS:DI - end of full name
+;		DS:BP - buffer
+;	Return:	   BP - end of buffer
+;---------------------------------------------------------------
+ReadExt		PROC	NEAR
+		USES	DI
+		MOV	CX,13
+		REP	MOVSB
+		MOV	CX,SP
+		SUB	CX,LenStk
+		SUB	CX,BP
+		JBE	Init26
+		MOV	DX,OFFSET TmpMainPath
+		CALL	ReadFile
+		MOV	DX,AX
+		MOV	SI,BP
+		MOV	DI,BP
+		MOV	AL,1Ah
+		JC	@@Exit
+		CMP	DX,CX
+		JAE	Init26
+		ADD	BP,DX
+		MOV	BYTE PTR DS:[BP],1Ah
+  @@ChkLine:	LODSB
+		CMP	AL,13
+		JE	@@ChkLine
+		CMP	AL,10
+		JE	@@ChkLine
+		CMP	AL,1Ah
+		JE	@@Exit
+		CMP	AL,"'"
+		JE	@@Comment
+		DEC	SI
+		CMP	AL,' '
+		JE	@@FindCmd
+		CMP	AL,9
+		JNE	@@CopyLine
+  @@FindCmd:	LODSB
+		CMP	AL,13
+		JE	@@ChkLine
+		CMP	AL,10
+		JE	@@ChkLine
+		CMP	AL,1Ah
+		JE	@@Exit
+		CMP	AL,' '
+		JE	@@FindCmd
+		CMP	AL,9
+		JE	@@FindCmd
+		MOV	AL,9
+		STOSB
+		DEC	SI
+  @@CopyLine:	LODSB
+		CMP	AL,1Ah
+		JE	@@Exit
+		STOSB
+		CMP	AL,13
+		JE	@@ChkLine
+		CMP	AL,10
+		JE	@@ChkLine
+		JMP	@@CopyLine
+  @@Comment:	LODSB
+		CMP	AL,13
+		JE	@@ChkLine
+		CMP	AL,10
+		JE	@@ChkLine
+		CMP	AL,1Ah
+		JNE	@@Comment
+  @@Exit:	STOSB
+		MOV	BP,DI
+		RET
+ReadExt		ENDP
+
+;---------------------------------------------------------------
+;	Get environment variable
+;		   DS - environment segment
+;		ES:DI - name of variable
+;		ES:DX - buffer for variable or 0
+;		   CX - length
+;	Return:	   CY - if not found
+;		DS:SI - variable if DX=0
+;---------------------------------------------------------------
+EnvVar		PROC	NEAR
+		XOR	SI,SI
+  @@Next:	CMP	BYTE PTR DS:[SI],1
+		JB	@@Error
+		PUSH	DI
+		PUSH	SI
+		PUSH	CX
+		REPE	CMPSB
+		POP	CX
+		POP	SI
+		POP	DI
+		JE	@@Found
+  @@FindNext:	LODSB
+		CMP	AL,0
+		JNE	@@FindNext
+		JMP	@@Next
+  @@Found:	ADD	SI,CX
+		OR	DX,DX
+		JZ	@@Exit
+		MOV	DI,DX
+		MOV	CX,LenPath-2
+		PUSH	DI
+		REP	MOVSB
+		MOV	AL,0
+		STOSB
+		POP	DI
+		MOV	CH,0FFh
+		REPNE	SCASB
+		DEC	DI
+		MOV	AL,ES:[DI-1]
+		CMP	AL,'\'
+		JE	@@Exit
+		CMP	AL,'/'
+		JE	@@Exit
+		MOV	AX,'\'
+		STOSW
+		DEC	DI
+  @@Exit:	CLC
+  @@Error:	RET
+EnvVar		ENDP
+
+;---------------------------------------------------------------
+;	Compare lines
+;		ES:DI - ASCIIZ line
+;		DS:SI - buffer to compare
+;	Return:	   ZR - equal
+;---------------------------------------------------------------
+CmpLines	PROC	NEAR
+		PUSH	DI
+		PUSH	SI
+  @@Next:	CMP	BYTE PTR ES:[DI],0
+		JE	@@Equal
+		LODSB
+		CMP	AL,'a'
+		JB	@@Compare
+		CMP	AL,'z'
+		JA	@@Compare
+		SUB	AL,20h
+  @@Compare:	SCASB
+		JE	@@Next
+		POP	SI
+		POP	DI
+		RET
+  @@Equal:	POP	DI
+		POP	DI
+		RET
+CmpLines	ENDP
+
+		END
 

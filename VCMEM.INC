@@ -1,992 +1,794 @@
-;-------------------------------------------------------
-;		Version :	07.06.2000
-;-------------------------------------------------------
+;---------------------------------------------------------------
+;		Subroutines
+;
+;		Version:	12.07.2000
+;---------------------------------------------------------------
 
-MaxVect	EQU	8
-SegDOS	EQU	70h
+MaxVect		EQU	8
+SegDOS		EQU	70h
 
-BlkList	EQU	WinBuf
-MemList	EQU	MenuBuf
+BlkList		EQU	HelpBuf
+BlkEnd		EQU	HelpBuf+LenHelp
+MemVectors	EQU	TmpErr
 
-MemData	STRUC
-	DB	TmpBuf+100 DUP(?)
-MemCur	DW	?
-MemFrst	DW	?
-MemMenu	DB	?
-MemMous	DB	?
-MemTmp	DB	8 DUP(?)
-MemData	ENDS
+MemLimit	EQU	 WORD PTR TmpBuf[0]	; Size of memory list
+MemRelease	EQU	DWORD PTR TmpBuf[0]	; Address of Release routine
 
-	.CONST
-Mem0_S	DB	' Memory Info ',0
-Mem1_S	DB	'Address Blocks',0FFh,3,'Size',0FFh,4,'Program',0FFh,8,'Hooked vectors',0
-Mem2_S	DB	'^r[ Release ]^r',0FFh,3,'[ Cancel ]',0
-DosMe_S	DB	'DOS ',0
-FrMem_S	DB	'free memory',0
-Syst_S	DB	'system',0
-Unknw_S	DB	'unknown',0
+MemEnt		STRUC
+  MemFlags	DB	?		; Flags: b0 - releasable, b1 - selected
+  MemSegment	DW	?		; Segment
+  MemBlocks	DW	?		; Number of blocks
+  MemSize	DW	?		; Size in paragraphs
+  MemIntNumb	DB	?		; Number of vectors
+  MemInts	DB	MaxVect DUP(?)	; Vectors
+  MemName	DB	12 DUP(?)	; Block name
+MemEnt		ENDS
 
-	.DATA
-Memo_P	DB	Conf_C, CnfBo_C, CnfRe_C, CnfUn_C
-Memo1_P	DB	Conf_C, CnfRe_C, CnfRe_C
-Memo_T	DW	4800h, F65_50
-	DW	5000h, F65_52
-	DW	4700h, F65_54
-	DW	4F00h, F65_55
-	DW	4900h, F65_56
-	DW	5100h, F65_57
-	DW	5200h, F65_60
-	DW	4E2Bh, F65_62
-	DW	4A2Dh, F65_63
-	DW	000Dh, F65_70
-	DW	001Bh, F65_83
-	DW	4400h, F65_83
-	DW	0
-Memo_D	DB	11,  0
-	DB	10, 14
-	DB	 0
+		.CONST
+MemInfo_S	DB	' Memory Info ',0
+MemTitle_S	DB	'Address Blocks',0FFh,3,'Size',0FFh,4,'Program',0FFh,8,'Hooked vectors',0FFh,LenStr-54,0
+MemMenu_S	DB	'[ Release ]',0FFh,3,'[ Cancel ]',0
+MemDos_S	DB	'DOS ',0
+MemFree_S	DB	'free memory',0
+MemSystem_S	DB	'system',0
+MemUnknown_S	DB	'unknown',0
+MemCmdProc_S	DB	'COMMAND.COM',0
+MemError0_S	DB	'This memory block',0
+MemError1_S	DB	'^0C can not be released',0
+MemError2_S	DB	'is free',0
+MemError3_S	DB	'because its vectors are hooked by another program',0
 
-	.CODE
-F65_00:	CALL	HidCur			; Alt F5 - memory info
-	PUSH	ES
-	POP	DS
-	MOV	DS:HlpPage,30
-	MOV	AX,5802h		; MCB analisis
-	INT	21h
-	PUSH	AX
-	PUSHF
-	JC	F65_01
-	MOV	BX,1
-	MOV	AX,5803h
-	INT	21h
-F65_01:	MOV	SI,OFFSET BlkList
-	MOV	DI,SI
-	MOV	AX,SegDOS
-	STOSW
-	STOSW
-	PUSH	AX
-	MOV	AH,52h
-	INT	21h
-	MOV	AX,ES:[BX-2]
-	PUSH	DS
-	POP	ES
-	POP	BX
-	MOV	DS,AX
-	INC	AX
-	JMP	F65_04
-F65_02:	INC	AX
-	MOV	BX,DS:[1]
-	MOV	CX,ES
-	CMP	AX,CX
-	JNE	F65_03
-	XOR	BX,BX
-F65_03:	CMP	ES:LoadFl,0
-	JE	F65_04
-	PUSH	AX
-	SUB	AX,(Init00-Zero) SHR 4
-	CMP	AX,SS:RunPar
-	POP	AX
-	JNE	F65_04
-	XOR	BX,BX
-F65_04:	STOSW
-	MOV	AX,BX
-	STOSW
-	MOV	AX,DS
-	ADD	AX,DS:[3]
-	INC	AX
-	CMP	BYTE PTR DS:[0],'M'
-	MOV	DS,AX
-	JE	F65_02
-	INC	AX
-	STOSW
-	XOR	AX,AX
-	STOSW
-	PUSH	ES
-	POP	DS
-	STOSW
-	POPF
-	POP	BX
-	JC	F65_05
-	MOV	BH,0
-	MOV	AX,5803h
-	INT	21h
-F65_05:	MOV	DI,OFFSET MemList	; Program analisis
-	PUSH	DI
-	MOV	DX,SI
-F65_06:	CMP	DI,OFFSET MemList+LenMenu-(7+12+1+MaxVect)
-	JAE	F65_09
-	LODSW
-	MOV	BX,AX
-	LODSW
-	OR	AX,AX
-	JE	F65_10
-	CMP	AX,BX
-	JE	F65_12
-	MOV	BP,DX
-F65_07:	CMP	AX,DS:[BP]
-	JE	F65_08
-	ADD	BP,4
-	CMP	WORD PTR DS:[BP+4],0
-	JNE	F65_07
-	MOV	BP,1
-	MOV	CX,DS:[SI]
-	SUB	CX,BX
-	DEC	CX
-	PUSH	SI
-	MOV	SI,DX
-	JMP	F65_13
-F65_08:	CMP	WORD PTR DS:[SI+4],0
-	JNE	F65_06
-F65_09:	XOR	AX,AX
-	STOSB
-	STOSW
-	JMP	F65_31
-F65_10:	INC	AX			; Free block
-	CMP	WORD PTR DS:[SI+2],0
-	JNE	F65_11
-	CMP	WORD PTR DS:[SI+4],0
-	JE	F65_11
-	ADD	SI,4
-	JMP	F65_10
-F65_11:	MOV	BP,AX
-	MOV	CX,DS:[SI]
-	SUB	CX,BX
-	DEC	CX
-	JMP	F65_15
-F65_12:	PUSH	SI			; Program block
-	MOV	SI,DX
-	XOR	BP,BP
-	XOR	CX,CX
-F65_13:	LODSW
-	CMP	BX,DS:[SI]
-	JNE	F65_14
-	INC	BP
-	ADD	CX,DS:[SI+2]
-	SUB	CX,AX
-	DEC	CX
-F65_14:	LODSW
-	CMP	WORD PTR DS:[SI+4],0
-	JNE	F65_13
-	POP	SI
-F65_15:	MOV	AL,0
-	STOSB
-	MOV	AX,BX
-	STOSW
-	MOV	AX,BP
-	STOSW
-	MOV	AX,CX
-	STOSW
-	MOV	BYTE PTR ES:[DI+12],0
-	PUSH	SI			; Searching for name
-	PUSH	CS
-	POP	DS
-	CMP	WORD PTR ES:[SI-2],0	; Free memory
-	JNE	F65_16
-	MOV	SI,OFFSET FrMem_S
-	JMP	F65_28
-F65_16:	CMP	BX,SegDOS		; DOS area
-	JNE	F65_18
-	PUSH	CS
-	POP	DS
-	MOV	SI,OFFSET DosMe_S
-	MOV	CX,4
-	REP	MOVSB
-	MOV	AX,ES:VerDOS
-	MOV	CX,12-4-4
-	MOV	BL,AH
-	CALL	HexDec
-	CMP	AL,'0'
-	JE	F65_17
-	STOSB
-	DEC	CX
-F65_17:	MOV	AL,AH
-	STOSB
-	MOV	AL,'.'
-	STOSB
-	MOV	AL,BL
-	CALL	HexDec
-	STOSW
-	JMP	F65_29
-F65_18:	PUSH	SS			; Releasable program
-	POP	DS
-	MOV	SI,OFFSET PrgList
-	MOV	CX,DS:Counter
-	JCXZ	F65_21
-F65_19:	PUSH	DS
-	LODSW
-	MOV	DS,AX
-	CMP	BX,DS:[0]
-	POP	DS
-	LOOPNE	F65_19
-	JNE	F65_21
-	OR	BYTE PTR ES:[DI-7],1
-	MOV	DS,AX
-	PUSH	DI			; Vectors
-	ADD	DI,12
-	MOV	SI,14
-	MOVSB
-	MOV	CX,MaxVect
-F65_20:	MOVSB
-	LODSW
-	LODSW
-	LOOP	F65_20
-	POP	DI
-	MOV	SI,2
-	JMP	F65_28
-F65_21:	POP	SI			; System area
-	PUSH	SI
-	MOV	AX,BX
-	XCHG	AX,ES:[SI-2]
-	CMP	AX,8
-	JA	F65_22
-	PUSH	CS
-	POP	DS
-	MOV	SI,OFFSET Syst_S
-	JMP	F65_28
-F65_22:	CMP	AX,BX			; Other programs
-	JNE	F65_25
-	MOV	DS,BX			; Check environment
-	MOV	CX,DS:[2Ch]
-	JCXZ	F65_24
-	CMP	BX,CX
-	JE	F65_24
-	PUSH	ES
-	POP	DS
-	MOV	SI,DX
-F65_23:	CMP	WORD PTR DS:[SI+4],0
-	JE	F65_24
-	LODSW
-	CMP	AX,CX
-	LODSW
-	JNE	F65_23
-	DEC	CX
-	MOV	DS,CX
-	MOV	SI,11h
-	CMP	BX,DS:[1]
-	JE	F65_26
-F65_24:	CMP	BYTE PTR ES:VerDOS,4	; Check DOS version
-	JAE	F65_39
-	PUSH	DX
-	MOV	AX,4452h
-	INT	21h
-	POP	DX
-	JC	F65_25
-	CMP	AL,65h
-	JB	F65_25
-F65_39:	MOV	AX,BX
-	DEC	AX
-	MOV	DS,AX
-	MOV	SI,8
-	PUSH	DI
-	MOV	DI,OFFSET MemTmp
-	PUSH	DI
-	MOV	CX,8
-	REP	MOVSB
-	MOV	AL,0
-	STOSB
-	PUSH	ES
-	POP	DS
-	POP	SI
-	POP	DI
-	JMP	F65_28
-F65_25:	PUSH	CS			; Unknown program
-	POP	DS
-	MOV	SI,OFFSET Unknw_S
-	JMP	F65_28
-F65_26:	DEC	SI			; Get name from environment
-	LODSW
-	OR	AX,AX
-	JNE	F65_26
-	INC	SI
-	INC	SI
-	CMP	WORD PTR DS:[SI-2],1
-	JE	F65_27
-	CMP	BYTE PTR ES:VerDOS,4
-	JAE	F65_24
-	MOV	DS,BX
-	CMP	BX,DS:[16h]
-	JNE	F65_24
-	PUSH	SS
-	POP	DS
-	MOV	SI,OFFSET Command
-F65_27:	CALL	CutPath
-	CMP	BYTE PTR DS:[SI],0
-	JE	F65_24
-F65_28:	MOV	CX,12
-F65_29:	LODSB
-	CMP	AL,0
-	JNE	F65_30
-	DEC	SI
-	MOV	AL,' '
-F65_30:	STOSB
-	LOOP	F65_29
-	ADD	DI,MaxVect+1
-	PUSH	ES
-	POP	DS
-	POP	SI
-	JMP	F65_08
-F65_31:	POP	BP			; Vectors
-	XOR	SI,SI
-	MOV	DS,SI
-	MOV	CX,4
-F65_32:	LODSW
-	SHR	AX,CL
-	MOV	DI,AX
-	LODSW
-	ADD	AX,DI			; AX = vector address
-	MOV	BX,DX
-	CMP	AX,ES:[BX]
-	JB	F65_35
-F65_33:	CMP	WORD PTR ES:[BX+4],0
-	JE	F65_35
-	ADD	BX,4
-	CMP	AX,ES:[BX]
-	JAE	F65_33
-	MOV	DI,ES:[BX-2]		; DI = owner
-	MOV	BX,BP
-F65_34:	MOV	AX,ES:[BX+1]
-	ADD	BX,7+12+1+MaxVect
-	OR	AX,AX
-	JE	F65_35
-	CMP	AX,DI
-	JNE	F65_34
-	SUB	BX,MaxVect+1
-	TEST	BYTE PTR ES:[BX-7-12],1
-	JNZ	F65_35			; BX = vector list
-	INC	BYTE PTR ES:[BX]
-	MOV	AL,ES:[BX]
-	CMP	AL,MaxVect+1
-	JAE	F65_35
-	MOV	AH,0
-	ADD	BX,AX
-	MOV	ES:[BX],CH
-F65_35:	INC	CH
-	JNE	F65_32
-	PUSH	ES
-	POP	DS
+		.DATA
+MemInfo_P	DB	Conf_C, CnfRe_C, CnfBo_C, CnfUn_C
+		DW	MemInfo_S
+		DW	MemTitle_S
+		DW	0FFFFh
+		DW	0FFFEh
+		DW	0FFFFh
+		DW	MemMenu_S
+		DW	0
+MemInfo_B	BOXHD	< MemInfo_P, 8500h, MemProc, Dialog_K, Cmd_M, Memory_H, 0 >
+		BOXMN	< 4, 0,0,0,0, 0FCF4h, MemMenu_D, 0 >
+		DB	0
+MemError1_T	DW	MemError0_S, LineBuf1
+MemError1_P	DB	Err_C, ErInv_C, ErInv_C, 0
+		DW	MemInfo_S
+		DW	MemError1_S
+		DW	Quote1_S
+		DW	Ok_S
+		DW	0
+MemError1_B	BOXHD	< MemError1_P, 900h, 0, Dialog_K, Def_M, Default_H, 0 >
+		BOXMN	< 4, 0,0,0,0, 4FEh, OkMn_D, 0 >
+		DB	0
+MemError2_P	DB	Err_C, ErInv_C, ErInv_C, 0
+		DW	MemInfo_S
+		DW	MemError0_S
+		DW	MemError2_S
+		DW	Ok_S
+		DW	0
+MemError2_B	BOXHD	< MemError2_P, 900h, 0, Dialog_K, Def_M, Default_H, 0 >
+		BOXMN	< 4, 0,0,0,0, 4FEh, OkMn_D, 0 >
+		DB	0
+MemError3_P	DB	Err_C, ErInv_C, ErInv_C, 0
+		DW	MemInfo_S
+		DW	MemError1_S
+		DW	MemError3_S
+		DW	Quote1_S
+		DW	Ok_S
+		DW	0
+MemError3_B	BOXHD	< MemError3_P, 900h, 0, Dialog_K, Def_M, Default_H, 0 >
+		BOXMN	< 4, 0,0,0,0, 5FEh, OkMn_D, 0 >
+		DB	0
+MemMenu_D	DB	11,  0
+		DB	10, 14
+		DB	 0
 
-	CALL	PutMnu3			; Output window
-	MOV	BP,OFFSET Memo_P
-	MOV	BX,203h
-	MOV	DH,DS:Lines
-	SUB	DH,3
-	MOV	DL,76
-	MOV	SI,OFFSET WinBuf
-	CALL	SavWin
-	MOV	AH,CS:[BP]
-	CALL	Color
-	CALL	MinBox
-	PUSH	SI
-	PUSH	CS
-	POP	DS
-	PUSH	BX
-	INC	BH
-	MOV	BL,40
-	MOV	SI,OFFSET Mem0_S
-	CALL	CntLine
-	POP	BX
-	CALL	BasAdr
-	ADD	DI,2*165
-	PUSH	DI
-	MOV	AL,DL
-	SUB	AL,12
-	MOV	SI,OFFSET Mem1_S
-	CALL	NgLine
-	POP	SI
-	ADD	SI,2*75
-	PUSH	DX
-	PUSH	BX
-	ADD	BH,DH
-	SUB	BH,5
-	PUSH	BX
-	CALL	BasAdr
-	XCHG	SI,DI
-	SUB	DL,10
-	MOV	DH,0
-	MOV	CX,3
-	MOV	BX,'Ç¶'
-	MOV	AL,'Ä'
-	CALL	BoxLine
-	MOV	DI,SI
-	CALL	BoxLine
-	POP	BX
-	INC	BH
-	MOV	BL,40
-	MOV	SI,OFFSET Mem2_S
-	CALL	CntLine
-	POP	BX
-	POP	DX
-	PUSH	ES
-	POP	DS
-	CALL	Window
-	XOR	BP,BP
-	XOR	DI,DI
-	MOV	DS:MemCur,2
-	MOV	DS:MemFrst,2
-	MOV	DS:MemMenu,0
-	MOV	DS:MemMous,0
-	MOV	DS:WinMous,0
-	MOV	DS:MousEnt,0
-	MOV	DS:MousTim.Hi,0FFFFh
+		.CODE
+F65_00:		PUSH	ES			; Alt F5 - memory info
+		POP	DS
+		MOV	AX,5802h		; MCB analisis
+		INT	21h
+		PUSH	AX
+		PUSHF
+		JC	F65_01
+		MOV	BX,1
+		MOV	AX,5803h
+		INT	21h
+F65_01:		MOV	SI,OFFSET BlkList
+		MOV	DI,SI
+		MOV	AX,SegDOS
+		STOSW
+		STOSW
+		PUSH	AX
+		MOV	AH,52h
+		INT	21h
+		MOV	AX,ES:[BX-2]
+		PUSH	DS
+		POP	ES
+		POP	BX
+		MOV	DS,AX
+		INC	AX
+		JMP	F65_05
+F65_02:		INC	AX
+		MOV	BX,DS:[1]
+		MOV	CX,ES
+		CMP	AX,CX
+		JNE	F65_03
+		XOR	BX,BX
+		JMP	F65_05
+F65_03:		MOV	CX,CS
+		CMP	AX,CX
+		JNE	F65_05
+		CMP	ES:DataLocation,2
+		JAE	F65_04
+		CMP	ES:LoadFl,0
+		JE	F65_05
+F65_04:		XOR	BX,BX
+F65_05:		STOSW
+		MOV	AX,BX
+		STOSW
+		MOV	AX,DS
+		ADD	AX,DS:[3]
+		INC	AX
+		CMP	DI,OFFSET BlkEnd-8
+		JA	F65_06
+		CMP	BYTE PTR DS:[0],'M'
+		MOV	DS,AX
+		JE	F65_02
+F65_06:		INC	AX
+		STOSW
+		XOR	AX,AX
+		STOSW
+		PUSH	ES
+		POP	DS
+		STOSW
+		POPF
+		POP	BX
+		JC	F65_10
+		MOV	BH,0
+		MOV	AX,5803h
+		INT	21h
 
-F65_40:	MOV	CX,DI			; Test parameters
-	CMP	BP,DI
-	JAE	F65_41
-	MOV	DI,BP
-F65_41:	MOV	AL,DH
-	SUB	AL,9
-	CBW
-	ADD	AX,DI
-	CMP	BP,AX
-	JB	F65_42
-	SUB	AX,DI
-	MOV	DI,BP
-	SUB	DI,AX
-	INC	DI
-F65_42:	TEST	DS:MemMous,2
-	JZ	Mous53
-	CALL	MemAddr
-	TEST	BYTE PTR DS:[SI],1
-	JZ	Mous54
-	TEST	DS:WinMous,2
-	JNZ	Mous51
-	OR	DS:WinMous,2
-	TEST	BYTE PTR DS:[SI],2
-	JNZ	Mous51
-	OR	DS:WinMous,4
-Mous51:	MOV	AL,DS:[SI]
-	AND	AL,1
-	TEST	DS:WinMous,4
-	JZ	Mous52
-	OR	AL,2
-Mous52:	CMP	AL,DS:[SI]
-	JE	Mous54
-	MOV	DS:[SI],AL
-	CMP	DI,CX
-	JNE	Mous54
-	MOV	AX,2
-	CALL	MemCurs
-	JMP	Mous54
-Mous53:	AND	DS:WinMous,1
-Mous54:	MOV	AX,DI
-	XCHG	BP,DS:MemCur
-	XCHG	DI,DS:MemFrst
-	SUB	AX,DI
-	JNE	F65_43
-	CMP	BP,DS:MemCur
-	JNE	F65_43
-	JMP	F65_48
-F65_43:	PUSH	AX			; Reset cursor
-	XOR	AX,AX
-	CALL	MemCurs
-	POP	CX
-	JCXZ	F65_47
-	PUSH	CX			; Output lines
-	PUSH	BX
-	MOV	BP,DS:MemFrst
-	CALL	MemAddr
-	MOV	CL,DH
-	SUB	CL,9
-	MOV	CH,0
-	ADD	BX,405h
-F65_44:	CALL	MemItem
-	INC	BH
-	LOOP	F65_44
-	POP	BX
-	POP	CX
-	PUSH	DX			; Output screen
-	PUSH	BX
-	ADD	BX,405h
-	SUB	DH,9
-	MOV	AL,DH
-	DEC	AX
-	MOV	AH,6
-	CMP	CX,1
-	JE	F65_45
-	CMP	CX,-1
-	JNE	F65_46
-	MOV	AX,700h
-F65_45:	MOV	CX,BX
-	MOV	DL,63
-	DEC	DH
-	ADD	DX,CX
-	PUSH	AX
-	MOV	AH,CS:Memo_P[0]
-	CALL	Color
-	MOV	BH,AH
-	POP	AX
-	PUSH	AX
-	MOV	AL,1
-	CALL	Int10m
-	POP	AX
-	MOV	BX,CX
-	ADD	BH,AL
-	MOV	DH,1
-F65_46:	MOV	DL,64
-	CALL	Window
-	POP	BX
-	POP	DX
-F65_47:	MOV	BP,DS:MemCur 		; Set cursor
-	MOV	DI,DS:MemFrst
-	MOV	AX,2
-	CALL	MemCurs
-F65_48:	CALL	GetMous			; Input
-	JNZ	Mous01
-	MOV	DS:WinMous,0
-	MOV	DS:MousEnt,0
-F65_49:	PUSH	DX
-	PUSH	BX
-	ADD	BH,DH
-	SUB	BH,4
-	ADD	BL,25
-	MOV	DX,118h
-	MOV	BP,OFFSET Memo1_P
-	MOV	SI,OFFSET Memo_D
-	MOV	CL,DS:MemMenu
-	MOV	AL,1
-	CALL	MinMnu
-	MOV	DS:MemMenu,CL
-	POP	BX
-	POP	DX
-	MOV	BP,DS:MemCur
-	MOV	DI,DS:MemFrst
-	CMP	AH,0FCh
-	JE	Mous00
-	MOV	DS:MemMous,0
-	MOV	SI,OFFSET Memo_T
-	CALL	Case
-	JMP	F65_48
+F65_10:		MOV	DS:ListTotal,0		; Program analisis
+		MOV	AX,ES
+		ADD	AX,DS:SizeDataSeg
+		MOV	BX,DS:WorkBuffer
+		MOV	ES,BX
+		SUB	AX,BX
+		MOV	BX,0FFFh
+		CMP	AX,BX
+		JBE	F65_11
+		MOV	AX,BX
+F65_11:		MOV	CL,4
+		SHL	AX,CL
+		SUB	AX,SIZE MemEnt
+		MOV	DS:MemLimit,AX
+		MOV	DX,SI
+		XOR	DI,DI
+F65_12:		CMP	DI,DS:MemLimit		; Loop
+		JAE	F65_39
+		LODSW
+		MOV	BX,AX
+		LODSW
+		OR	AX,AX
+		JE	F65_14
+		CMP	AX,BX
+		JE	F65_16
+		MOV	BP,DX
+F65_13:		CMP	AX,DS:[BP]		; Check owner
+		JE	F65_38
+		ADD	BP,4
+		CMP	WORD PTR DS:[BP+4],0
+		JNE	F65_13
+		MOV	BP,1
+		MOV	CX,DS:[SI]
+		SUB	CX,BX
+		DEC	CX
+		PUSH	SI
+		MOV	SI,DX
+		JMP	F65_17
+F65_14:		INC	AX			; Free block
+		CMP	WORD PTR DS:[SI+2],0
+		JNE	F65_15
+		CMP	WORD PTR DS:[SI+4],0
+		JE	F65_15
+		ADD	SI,4
+		JMP	F65_14
+F65_15:		MOV	BP,AX
+		MOV	CX,DS:[SI]
+		SUB	CX,BX
+		DEC	CX
+		JMP	F65_19
+F65_16:		PUSH	SI			; Program block
+		MOV	SI,DX
+		XOR	BP,BP
+		XOR	CX,CX
+F65_17:		LODSW
+		CMP	BX,DS:[SI]
+		JNE	F65_18
+		INC	BP
+		ADD	CX,DS:[SI+2]
+		SUB	CX,AX
+		DEC	CX
+F65_18:		LODSW
+		CMP	WORD PTR DS:[SI+4],0
+		JNE	F65_17
+		POP	SI
+F65_19:		MOV	ES:[DI].MemFlags,0
+		MOV	ES:[DI].MemSegment,BX
+		MOV	ES:[DI].MemBlocks,BP
+		MOV	ES:[DI].MemSize,CX
+		MOV	ES:[DI].MemIntNumb,0
 
-Mous00:	CALL	GetMous			; Mouse support
-Mous01:	CALL	ClrKbd
-	MOV	SI,CX
-	TEST	AL,4
-	JZ	Mous09
-	MOV	AL,'x'
-	CALL	TypMous
-Mous07:	CALL	GetMous
-	CALL	ClrKbd
-	TEST	AL,4
-	JNZ	Mous07
-	PUSH	AX
-	MOV	AL,0
-	CALL	TypMous
-	POP	AX
-	TEST	AL,3
-	JNZ	Mous09
-	JMP	F65_83
-Mous09:	MOV	DS:MemMous,AL
-	PUSH	DX
-	PUSH	BX
-	ADD	BX,404h
-	SUB	DX,90Ah
-	CALL	InWind
-	POP	BX
-	POP	DX
-	JNC	Mous10
-	CMP	DS:WinMous,0
-	JZ	Mous06
-	MOV	BP,DS:MemCur
-	MOV	DI,DS:MemFrst
-	MOV	AL,BH
-	ADD	AL,4
-	CMP	CH,AL
-	JAE	Mous02
-	JMP	F65_50
-Mous02:	MOV	AL,BH
-	ADD	AL,DH
-	SUB	AL,5
-	CMP	CH,AL
-	JB	Mous05
-	JMP	F65_52
-Mous06:	TEST	AL,1
-	JZ	Mous05
-	PUSH	DX
-	PUSH	BX
-	ADD	BH,DH
-	SUB	BH,4
-	MOV	BL,28
-	MOV	DX,118h
-	CALL	InWind
-	POP	BX
-	POP	DX
-	JC	Mous08
-	JMP	F65_49
-Mous08:	CALL	GetMous
-	JNZ	Mous01
-	MOV	CX,SI
-	PUSH	DX
-	SUB	DX,102h
-	CALL	InWind
-	POP	DX
-	JNC	Mous05
-	JMP	F65_83
-Mous05:	JMP	F65_48
-Mous10:	OR	DS:WinMous,1
-	PUSH	CX
-	SUB	CH,BH
-	SUB	CH,4
-	MOV	CL,CH
-	MOV	CH,0
-	MOV	DI,DS:MemFrst
-	ADD	CX,DI
-	XOR	BP,BP
-	CALL	MemEnd
-	DEC	BP
-	POP	SI
-	XCHG	BP,CX
-	CMP	BP,CX
-	JBE	Mous12
-	MOV	BP,CX
-	JMP	F65_40
-Mous12:	TEST	AL,2
-	JNZ	F65_51
-	PUSH	DX
-	PUSH	BX
-	MOV	AX,SI
-	MOV	SI,BP
-	MOV	BH,AH
-	ADD	BL,4
-	SUB	DL,10
-	MOV	DH,1
-	CALL	DoublMo
-	POP	BX
-	POP	DX
-	JC	F65_51
-	JE	Mous05
-	MOV	DS:MousEnt,0
-	MOV	DS:MousTim.Hi,0FFFFh
-	MOV	AL,0
-	CALL	TypMous
-	CALL	MemAddr
-	TEST	BYTE PTR DS:[SI],1
-	JZ	Mous05
-	MOV	CX,BP
-	XOR	BP,BP
-Mous15:	CALL	MemAddr
-	CMP	WORD PTR DS:[SI+1],0
-	JE	Mous16
-	AND	BYTE PTR DS:[SI],1
-	INC	BP
-	JMP	Mous15
-Mous16:	JMP	F65_73
+		PUSH	SI			; Searching for name
+		PUSH	DI
+		PUSH	DS
+		POP	ES
+		CMP	WORD PTR DS:[SI-2],0	; Free memory
+		JNE	F65_20
+		MOV	DS,DS:WorkBuffer
+		OR	DS:[DI].MemFlags,4
+		MOV	SI,OFFSET MemFree_S
+		JMP	F65_34
+F65_20:		CMP	BX,SegDOS		; DOS area
+		JNE	F65_22
+		MOV	SI,OFFSET MemDos_S
+		MOV	DI,OFFSET LineBuf1
+		PUSH	DI
+		PUSH	DS
+		MOV	DS,CS:SubsSeg
+		CALL	MvzLine
+		POP	DS
+		MOV	AX,DS:VerDOS
+		MOV	BH,AH
+		CALL	HexDec
+		CMP	AL,'0'
+		JE	F65_21
+		STOSB
+F65_21:		MOV	AL,AH
+		STOSB
+		MOV	AL,'.'
+		STOSB
+		MOV	AL,BH
+		CALL	HexDec
+		STOSW
+		MOV	AL,0
+		STOSB
+		POP	SI
+		JMP	F65_35
+F65_22:		PUSH	SI			; Releasable program
+		CMP	DS:ChkTSR,0
+		JZ	F65_26
+		CMP	DS:DataLocation,3
+		JNE	F65_23
+		PUSH	DX
+		PUSH	BX
+		MOV	DX,DS:DatHandle
+		XOR	BX,BX
+		MOV	AX,4400h
+		CALL	CallEMS
+		POP	BX
+		POP	DX
+		JNE	F65_26
+F65_23:		MOV	DS,CS:SubsSeg
+		MOV	DS,DS:ResidentPoint.Segm
+		MOV	SI,ES:ReleaseData
+		MOV	CX,DS:[SI+2]
+		ADD	SI,4
+		JCXZ	F65_26
+F65_24:		PUSH	DS
+		LODSW
+		MOV	DS,AX
+		CMP	BX,DS:[0]
+		POP	DS
+		LOOPNE	F65_24
+		JNE	F65_26
+		PUSH	ES
+		MOV	ES,ES:WorkBuffer
+		OR	ES:[DI].MemFlags,1
+		MOV	DS,AX			; Vectors
+		ADD	DI,OFFSET MemIntNumb
+		MOV	SI,14
+		MOVSB
+		MOV	CX,MaxVect
+F65_25:		MOVSB
+		LODSW
+		LODSW
+		LOOP	F65_25
+		MOV	SI,2
+		POP	ES
+		POP	AX
+		JMP	F65_35
+F65_26:		POP	SI
+		MOV	AX,BX			; System area
+		XCHG	AX,ES:[SI-2]
+		CMP	AX,8
+		JA	F65_27
+		MOV	SI,OFFSET MemSystem_S
+		JMP	F65_34
+F65_27:		CMP	AX,BX			; Other programs
+		JNE	F65_33
+		MOV	DS,BX			; Check environment
+		MOV	CX,DS:[2Ch]
+		JCXZ	F65_31
+		CMP	BX,CX
+		JE	F65_31
+		MOV	SI,DX
+F65_28:		CMP	WORD PTR ES:[SI+4],0
+		JE	F65_31
+		LODS	ES:Wrd
+		CMP	AX,CX
+		LODS	ES:Wrd
+		JNE	F65_28
+		DEC	CX
+		MOV	DS,CX
+		MOV	SI,11h
+		CMP	BX,DS:[1]
+		JNE	F65_31
+F65_29:		DEC	SI			; Get name from environment
+		LODSW
+		OR	AX,AX
+		JNE	F65_29
+		INC	SI
+		INC	SI
+		CMP	WORD PTR DS:[SI-2],1
+		JE	F65_30
+		CMP	BYTE PTR ES:VerDOS,4
+		JAE	F65_31
+		MOV	DS,BX
+		CMP	BX,DS:[16h]
+		JNE	F65_31
+		MOV	SI,OFFSET MemCmdProc_S
+		JMP	F65_34
+F65_30:		CALL	CutPath
+		CMP	BYTE PTR DS:[SI],0
+		JNE	F65_35
+F65_31:		CMP	BYTE PTR ES:VerDOS,4	; Get name from MCB
+		JAE	F65_32
+		PUSH	DX
+		MOV	AX,4452h
+		INT	21h
+		POP	DX
+		JC	F65_33
+		CMP	AL,65h
+		JB	F65_33
+F65_32:		DEC	BX
+		MOV	DS,BX
+		MOV	SI,8
+		MOV	DI,OFFSET LineBuf1
+		PUSH	DI
+		MOV	CX,8
+		REP	MOVSB
+		MOV	AL,0
+		STOSB
+		PUSH	ES
+		POP	DS
+		POP	SI
+		JMP	F65_35
+F65_33:		MOV	SI,OFFSET MemUnknown_S	; Unknown program
+F65_34:		MOV	DS,CS:SubsSeg
+F65_35:		POP	DI			; Save name
+		ADD	DI,OFFSET MemName
+		PUSH	ES
+		MOV	ES,ES:WorkBuffer
+		MOV	CX,12
+F65_36:		LODSB
+		CMP	AL,0
+		JNE	F65_37
+		DEC	SI
+		MOV	AL,' '
+F65_37:		STOSB
+		LOOP	F65_36
+		POP	DS
+		POP	SI
+		INC	DS:ListTotal
+F65_38:		CMP	WORD PTR DS:[SI+4],0
+		JNE	F65_12
+F65_39:		PUSH	DS
+		POP	ES
 
-F65_50:	OR	BP,BP			; Up
-	JE	F65_51
-	DEC	BP
-F65_51:	JMP	F65_40
+		XOR	SI,SI			; Vectors
+		MOV	CX,4
+F65_40:		XOR	AX,AX
+		MOV	DS,AX
+		LODSW
+		SHR	AX,CL
+		MOV	DI,AX
+		LODSW
+		ADD	AX,DI			; AX = vector address
+		PUSH	ES
+		POP	DS
+		MOV	BX,DX
+		CMP	AX,DS:[BX]
+		JB	F65_44
+F65_41:		CMP	WORD PTR DS:[BX+4],0
+		JE	F65_44
+		ADD	BX,4
+		CMP	AX,DS:[BX]
+		JAE	F65_41
+		MOV	DI,DS:[BX-2]		; DI = owner
+		MOV	BP,DS:ListTotal
+		INC	BP
+		MOV	DS,DS:WorkBuffer
+		XOR	BX,BX
+F65_42:		DEC	BP
+		JE	F65_44
+		MOV	AX,DS:[BX].MemSegment
+		CMP	AX,DI
+		JE	F65_43
+		ADD	BX,SIZE MemEnt
+		JMP	F65_42
+F65_43:		TEST	DS:[BX].MemFlags,1
+		JNZ	F65_44
+		MOV	AL,DS:[BX].MemIntNumb
+		INC	AX
+		MOV	DS:[BX].MemIntNumb,AL
+		CMP	AL,MaxVect
+		JA	F65_44
+		MOV	AH,0
+		ADD	BX,AX
+		MOV	DS:[BX-1].MemInts,CH
+F65_44:		INC	CH
+		JNE	F65_40
 
-F65_52:	INC	BP			; Down
-	CALL	MemAddr
-	CMP	WORD PTR DS:[SI+1],0
-	JNE	F65_51
-	DEC	BP
-	JMP	F65_40
+		PUSH	ES			; Dialog
+		POP	DS
+		MOV	AL,LenStr
+		MOV	AH,DS:Lines
+		SUB	AH,12
+		MOV	DS:ListWindow,AX
+		MOV	DS:ListBase,405h
+		MOV	DS:ListFirst,0
+		MOV	DS:ListCursor,0
+		MOV	DS:ListLine,OFFSET MemItem
+		MOV	DS:ListHotKey,0
+		MOV	BP,OFFSET MemInfo_B
+		CALL	Dialog
+		JNE	Func04
 
-F65_54:	XOR	BP,BP			; Home
-	JMP	F65_40
+		MOV	DS,CS:SubsSeg		; Prepare for release
+		MOV	DS,DS:ResidentPoint.Segm
+		MOV	SI,ES:ReleaseData
+		MOV	AX,DS:[SI]
+		MOV	ES:MemRelease.Offs,AX
+		MOV	ES:MemRelease.Segm,DS
+		MOV	CX,DS:[SI+2]
+		MOV	DI,CX
+		ADD	DI,DI
+		JE	Func04
+		ADD	DI,SI
+		INC	DI
+		INC	DI
+		CALL	SavMous			; Save mouse cursor
+		MOV	AL,0
+		CALL	CurMous
+		PUSH	DS			; Restore vectors
+		CALL	RestVct
+		POP	DS
+		MOV	DX,ES			; Save INT 23h
+		MOV	AX,3523h
+		INT	21h
+		PUSH	ES
+		PUSH	BX
+		MOV	ES,DX
+F65_50:		PUSH	DS			; Release
+		PUSH	CX
+		MOV	DS,DS:[DI]
+		MOV	AX,DS:[0]
+		MOV	CX,ES:ListTotal
+		XOR	SI,SI
+		PUSH	DS
+		MOV	DS,ES:WorkBuffer
+F65_51:		CMP	AX,DS:[SI].MemSegment
+		JE	F65_52
+		ADD	SI,SIZE MemEnt
+		LOOP	F65_51
+		POP	DS
+		JMP	F65_53
+F65_52:		TEST	DS:[SI].MemFlags,2
+		POP	DS
+		JZ	F65_53
+		CALL	ES:MemRelease
+F65_53:		POP	CX
+		POP	DS
+		DEC	DI
+		DEC	DI
+		LOOP	F65_50
+		POP	DX			; Set INT 23h
+		POP	DS
+		MOV	AX,2523h
+		INT	21h
+		PUSH	ES			; Set vectors
+		POP	DS
+		CALL	HookVct
+		PUSH	DS
+		POP	ES
+		CALL	IniMous			; Restore mouse
+		JMP	Func04
 
-F65_55:	CALL	MemEnd			; End
-	DEC	BP
-	JMP	F65_40
+;---------------------------------------------------------------
+;	Memory info subfinction
+;---------------------------------------------------------------
+		.CODE	Subs
+MemProc		PROC	NEAR
+		CMP	AX,0FFFFh
+		JE	@@Init
+		CMP	AH,0FCh
+		JAE	@@DialList
+		CMP	AL,0Dh
+		JE	@@Enter
+		CMP	AL,0Ah
+		JE	@@Enter
+		JMP	@@DialList
+  @@Init:	MOV	DS:ListSelect,OFFSET MemSelect	; Init
+		MOV	DS:ListLoop,1
+		MOV	DS:MinMnuFlag,1
+  @@DialList:	CALL	DialogList
+		CMP	AL,0Dh
+		JE	@@CheckAll
+		CMP	AL,0Ah
+		JE	@@CheckAll
+		JMP	@@Exit
+  @@Enter:	OR	CL,CL
+		JNE	@@Exit
+  @@CheckAll:	MOV	CX,DS:ListTotal		; Check programs
+		MOV	DS,DS:WorkBuffer
+		JCXZ	@@Done
+		MOV	BX,0FFFFh
+		XOR	SI,SI
+  @@ChkSel:	TEST	DS:[SI].MemFlags,2
+		JNZ	@@ChkRelease
+		ADD	SI,SIZE MemEnt
+		LOOP	@@ChkSel
+		MOV	SI,ES:ListCursor
+		CALL	MemAddr
+		TEST	DS:[SI].MemFlags,1
+		JZ	@@NoRelease
+		OR	DS:[SI].MemFlags,2
+		MOV	BX,SI
+		JMP	@@ChkRelease
+  @@NoRelease:	MOV	BP,OFFSET MemError2_B
+		TEST	DS:[SI].MemFlags,4
+		JNZ	@@ErrDial
+		MOV	BP,OFFSET MemError1_B
+  @@ErrTSR:	MOV	DX,OFFSET MemError1_T
+		CALL	MemSetName
+  @@ErrDial:	CALL	Dialog
+		XOR	AX,AX
+		CMP	BX,0FFFFh
+		JE	@@Exit
+		AND	DS:[SI].MemFlags,0FDh
+		JMP	@@Exit
+  @@ChkRelease:	MOV	DI,OFFSET MemVectors
+		MOV	CX,256
+		MOV	AL,0
+		REP	STOSB
+		MOV	DS,CS:ResidentPoint.Segm
+		MOV	SI,ES:ReleaseData
+		MOV	CX,DS:[SI+2]
+		MOV	DI,CX
+		ADD	DI,DI
+		JE	@@Done
+		ADD	DI,SI
+		INC	DI
+		INC	DI
+  @@ChkTSR:	PUSH	DS			; Check TSRs for release
+		PUSH	CX
+		MOV	DS,DS:[DI]
+		MOV	AX,DS:[0]
+		MOV	CX,ES:ListTotal
+		XOR	SI,SI
+		PUSH	DS
+		MOV	DS,ES:WorkBuffer
+  @@FindEntry:	CMP	AX,DS:[SI].MemSegment
+		JE	@@Selected
+		ADD	SI,SIZE MemEnt
+		LOOP	@@FindEntry
+		POP	DS
+		JMP	@@Next
+  @@Selected:	TEST	DS:[SI].MemFlags,2
+		POP	DS
+		JZ	@@MarkVects
+		MOV	CL,DS:[14]
+		MOV	CH,0
+		JCXZ	@@Next
+		MOV	DI,15
+  @@ChkVect:	MOV	AL,DS:[DI]
+		MOV	AH,0
+		MOV	BP,AX
+		CMP	AH,ES:MemVectors[BP]
+		JE	@@NextVect
+		POP	CX
+		POP	DS
+		MOV	DS,ES:WorkBuffer
+		MOV	BP,OFFSET MemError3_B
+		JMP	@@ErrTSR
+  @@NextVect:	ADD	DI,5
+		LOOP	@@ChkVect
+		JMP	@@Next
+  @@MarkVects:	MOV	CL,DS:[14]
+		MOV	CH,0
+		JCXZ	@@Next
+		MOV	SI,15
+  @@MarkVect:	MOV	AL,DS:[SI]
+		MOV	AH,0
+		MOV	BP,AX
+		MOV	ES:MemVectors[BP],1
+		ADD	SI,5
+		LOOP	@@MarkVect
+  @@Next:	POP	CX
+		POP	DS
+		DEC	DI
+		DEC	DI
+		LOOP	@@ChkTSR
+  @@Done:	MOV	AX,1C0Dh
+  @@Exit:	RET
+MemProc		ENDP
 
-F65_56:	MOV	AL,DH			; PgUp
-	SUB	AL,9
-	CBW
-	MOV	SI,BP
-	CALL	PgUp
-	MOV	BP,SI
-	JMP	F65_40
+;---------------------------------------------------------------
+;	Output line
+;---------------------------------------------------------------
+		.CODE	Subs
+MemItem		PROC	NEAR
+		USES	AX,CX,SI,DI,BP,ES
+		MOV	AX,SI
+		SUB	AX,DI
+		ADD	BX,DS:ListBase
+		ADD	BH,AL
+		MOV	DI,OFFSET LineBuf1
+		MOV	CL,DS:ListWindow.X
+		MOV	CH,0
+		MOV	AL,' '
+		PUSH	BX
+		PUSH	CX
+		PUSH	DI
+		REP	STOSB
+		POP	DI
+		CALL	MemAddr
+		MOV	DS,DS:WorkBuffer
+		PUSH	DI
+		MOV	AL,' '
+		TEST	DS:[SI].MemFlags,1
+		JZ	@@Status
+		MOV	AL,''
+		TEST	DS:[SI].MemFlags,2
+		JZ	@@Status
+		INC	BP
+		INC	BP
+		MOV	AL,'û'
+  @@Status:	STOSB
+		ADD	DI,8
+		MOV	AX,DS:[SI].MemSize
+		MOV	CL,4
+		MOV	BL,AH
+		MOV	BH,0
+		SHR	BX,CL
+		SHL	AX,CL
+		MOV	CX,AX
+		MOV	AL,3
+		CALL	Number
+		SUB	DI,20
+		XOR	BX,BX
+		MOV	CX,DS:[SI].MemBlocks
+		MOV	AL,2
+		CALL	Number
+		POP	DI
+		PUSH	DI
+		INC	DI
+		INC	DI
+		MOV	AX,DS:[SI].MemSegment
+		PUSH	AX
+		MOV	AL,AH
+		CALL	HexByt
+		STOSW
+		POP	AX
+		CALL	HexByt
+		STOSW
+		PUSH	SI
+		ADD	DI,19
+		ADD	SI,OFFSET MemName
+		MOV	CX,12
+		REP	MOVSB
+		POP	SI
+		MOV	CX,MaxVect
+		MOV	DL,DS:[SI].MemIntNumb
+		ADD	SI,OFFSET MemInts
+		INC	DI
+		INC	DI
+  @@Vector:	CMP	DL,0
+		JE	@@PutLine
+		INC	DI
+		LODSB
+		CALL	HexByt
+		STOSW
+		DEC	DL
+		LOOP	@@Vector
+		JE	@@PutLine
+		DEC	DI
+		DEC	DI
+		MOV	AL,'.'
+		STOSB
+		STOSB
+		STOSB
+  @@PutLine:	PUSH	ES
+		POP	DS
+		POP	SI
+		POP	CX
+		POP	BX
+		MOV	DL,CL
+		MOV	DH,1
+		CALL	BasAdr
+		MOV	AH,CS:[BP]
+		CALL	Color
+  @@Move:	LODSB
+		STOSW
+		LOOP	@@Move
+		CLC
+		RET
+MemItem		ENDP
 
-F65_57:	PUSH	BP			; PgDn
-	CALL	MemEnd
-	POP	SI
-	MOV	AL,DH
-	SUB	AL,9
-	CBW
-	CALL	PgDn
-	MOV	BP,SI
-	JMP	F65_40
+;---------------------------------------------------------------
+;	Select memory info item
+;---------------------------------------------------------------
+		.CODE	Subs
+MemSelect	PROC	NEAR
+		USES	SI,DS
+		CALL	MemAddr
+		MOV	DS,DS:WorkBuffer
+		TEST	DS:[SI].MemFlags,1
+		JZ	@@Error
+		CMP	AL,1
+		JB	@@UnSelect
+		JE	@@Select
+		MOV	AL,0
+		TEST	DS:[SI].MemFlags,2
+		JZ	@@Exit
+		INC	AX
+		JMP	@@Exit
+  @@UnSelect:	TEST	DS:[SI].MemFlags,2
+		JZ	@@Error
+		AND	DS:[SI].MemFlags,0FDh
+		JMP	@@Exit
+  @@Select:	TEST	DS:[SI].MemFlags,2
+		JNZ	@@Error
+		OR	DS:[SI].MemFlags,2
+		JMP	@@Exit
+  @@Error:	STC
+  @@Exit:	RET
+MemSelect	ENDP
 
-F65_60:	CALL	MemAddr			; Ins
-	TEST	BYTE PTR DS:[SI],1
-	JZ	F65_61
-	XOR	BYTE PTR DS:[SI],2
-	MOV	AX,2
-	CALL	MemCurs
-F65_61:	CMP	DS:InsDwn,0
-	JNE	F65_52
-	JMP	F65_40
+;---------------------------------------------------------------
+;	Set address of entry
+;		   SI - number of entry
+;	Return:	   SI - address of entry
+;---------------------------------------------------------------
+		.CODE	Subs2
+MemAddr		PROC	FAR
+		USES	AX,DX
+		MOV	AX,SIZE MemEnt
+		MUL	SI
+		MOV	SI,AX
+		RET
+MemAddr		ENDP
 
-F65_62:	MOV	AX,2FFh			; Grey +
-	JMP	F65_64
-
-F65_63:	MOV	AX,0FDh			; Grey -
-F65_64:	MOV	SI,OFFSET MemList
-F65_65:	TEST	BYTE PTR DS:[SI],1
-	JZ	F65_66
-	AND	DS:[SI],AL
-	OR	DS:[SI],AH
-F65_66:	ADD	SI,7+12+1+MaxVect
-	CMP	WORD PTR DS:[SI+1],0
-	JNE	F65_65
-	ADD	WORD PTR DS:MemFrst,2
-	MOV	AX,DS:MemFrst
-	MOV	DS:MemCur,AX
-F65_67: PUSH	ES
-	POP	DS
-	JMP	F65_40
-
-F65_70:	CMP	CL,0			; Enter
-	JE	F65_71
-	JMP	F65_83
-F65_71:	MOV	CX,BP
-	XOR	BP,BP
-F65_72:	CALL	MemAddr
-	CMP	WORD PTR DS:[SI+1],0
-	JE	F65_73
-	TEST	BYTE PTR DS:[SI],2
-	JNZ	F65_74
-	INC	BP
-	JMP	F65_72
-F65_73:	MOV	BP,CX
-	CALL	MemAddr
-	TEST	BYTE PTR DS:[SI],1
-	JZ	F65_67
-	OR	BYTE PTR DS:[SI],2
-F65_74:	MOV	BP,CX
-	MOV	DI,OFFSET ErrBuf
-	MOV	CX,256
-	MOV	AL,0
-	REP	STOSB
-	PUSH	SS
-	POP	DS
-	MOV	CX,DS:Counter
-	JCXZ	F65_67
-	MOV	AX,CX
-	ADD	AX,AX
-	ADD	AX,OFFSET PrgList-2
-	MOV	DI,AX
-	PUSH	DS			; Save mouse cursor
-	PUSH	DX
-	CALL	SavMous
-	MOV	AL,0
-	CALL	CurMous
-	CALL	RestVct			; Restore vectors
-	POP	DX
-	POP	DS
-F65_76:	PUSH	DS			; Release
-	PUSH	CX
-	MOV	DS,DS:[DI]
-	MOV	AX,DS:[0]
-	XOR	BP,BP
-F65_77:	CALL	MemAddr
-	CMP	WORD PTR ES:[SI+1],0
-	JE	F65_82
-	INC	BP
-	CMP	AX,ES:[SI+1]
-	JNE	F65_77
-	TEST	BYTE PTR ES:[SI],2
-	JZ	F65_80
-	MOV	CL,DS:[14]
-	MOV	CH,0
-	JCXZ	F65_79
-	MOV	SI,15
-F65_78:	MOV	AL,DS:[SI]
-	MOV	AH,0
-	MOV	BP,AX
-	CMP	BYTE PTR ES:ErrBuf[BP],0
-	JNE	F65_80
-	ADD	SI,5
-	LOOP	F65_78
-F65_79:	MOV	AX,OFFSET Release
-	CALL	CallPSP
-	JMP	F65_82
-F65_80:	MOV	CL,DS:[14]
-	MOV	CH,0
-	JCXZ	F65_82
-	MOV	SI,15
-F65_81:	MOV	AL,DS:[SI]
-	MOV	AH,0
-	MOV	BP,AX
-	MOV	BYTE PTR ES:ErrBuf[BP],1
-	ADD	SI,5
-	LOOP	F65_81
-F65_82:	POP	CX
-	POP	DS
-	DEC	DI
-	DEC	DI
-	LOOP	F65_76
-	PUSH	DX			; Set vectors
-	PUSH	BX
-	PUSH	ES
-	POP	DS
-	CALL	HookVct
-	MOV	AX,2523h
-	INT	21h
-	CALL	IniMous			; Restore mouse
-	POP	BX
-	POP	DX
-
-F65_83:	POP	SI			; Exit
-	CALL	ResWin
-	XOR	BX,BX
-	MOV	DH,ES:Lines
-	MOV	DL,0
-	CALL	Window
-	JMP	Func04
-
-MemAddr	PROC	NEAR			; Set address
-	PUSH	DX
-	PUSH	AX
-	MOV	AX,7+12+1+MaxVect
-	MUL	BP
-	ADD	AX,OFFSET MemList
-	MOV	SI,AX
-	POP	AX
-	POP	DX
-	RET
-MemAddr	ENDP
-
-MemColr	PROC	NEAR			; Set color
-	PUSH	DI
-	MOV	DI,OFFSET Memo_P
-	ADD	DI,AX
-	MOV	AL,' '
-	TEST	BYTE PTR DS:[SI],1
-	JZ	MemCo1
-	MOV	AL,''
-	TEST	BYTE PTR DS:[SI],2
-	JZ	MemCo1
-	INC	DI
-	MOV	AL,'û'
-MemCo1:	MOV	AH,CS:[DI]
-	CALL	Color
-	POP	DI
-	RET
-MemColr	ENDP
-
-MemCurs	PROC	NEAR			; Set/Reset cursor
-	PUSH	DI
-	PUSH	DX
-	PUSH	BX
-	MOV	CX,BP
-	SUB	CX,DI
-	ADD	BH,CL
-	ADD	BX,405h
-	SUB	DL,12
-	MOV	CL,DL
-	MOV	CH,0
-	CALL	MemAddr
-	CALL	MemColr
-	CALL	BasAdr
-	MOV	DS:[DI],AL
-	MOV	AL,AH
-	CALL	MvsColr
-	MOV	DH,1
-	CALL	Window
-	POP	BX
-	POP	DX
-	POP	DI
-	RET
-MemCurs	ENDP
-
-MemEnd	PROC	NEAR			; Find end
-	INC	BP
-	CALL	MemAddr
-	CMP	WORD PTR DS:[SI+1],0
-	JNE	MemEnd
-	RET
-MemEnd	ENDP
-
-MemItem	PROC	NEAR			; Output item
-	PUSH	DI
-	PUSH	DX
-	PUSH	CX
-	PUSH	BX
-	CALL	BasAdr
-	XOR	AX,AX
-	CALL	MemColr
-	MOV	CL,DL
-	SUB	CL,12
-	MOV	CH,0
-	PUSH	DI
-	PUSH	AX
-	MOV	AL,' '
-	REP	STOSW
-	POP	AX
-	POP	DI
-	CMP	WORD PTR DS:[SI+1],0
-	JNE	MemIt1
-	JMP	MemIt4
-MemIt1:	INC	SI
-	STOSW
-	INC	DI
-	INC	DI
-	LODSB
-	PUSH	AX
-	LODSB
-	CALL	HexByt
-	POP	AX
-	CALL	HexByt
-	PUSH	DI
-	LODSW
-	XOR	BX,BX
-	MOV	CX,AX
-	MOV	DI,OFFSET TmpBuf
-	MOV	AL,2
-	CALL	Number
-	LODSW
-	MOV	BL,AH
-	MOV	BH,0
-	MOV	CL,4
-	SHR	BL,CL
-	SHL	AX,CL
-	MOV	CX,AX
-	MOV	DI,OFFSET TmpBuf+20
-	MOV	AL,3
-	CALL	Number
-	POP	DI
-	PUSH	SI
-	MOV	SI,OFFSET TmpBuf+4
-	MOV	CX,6
-	MOV	AH,DS:[DI+1]
-	CALL	MvsBwe
-	MOV	SI,OFFSET TmpBuf+23
-	MOV	CX,10
-	CALL	MvsBwe
-	POP	SI
-	ADD	DI,2*3
-	MOV	CX,12
-	CALL	MvsBwe
-	LODSB
-	MOV	CX,MaxVect
-	PUSH	SI
-	ADD	DI,2*2
-MemIt2:	CMP	AL,0
-	JE	MemIt3
-	INC	DI
-	INC	DI
-	PUSH	AX
-	LODSB
-	CALL	HexByt
-	POP	AX
-	DEC	AX
-	LOOP	MemIt2
-	JE	MemIt3
-	SUB	DI,2*2
-	MOV	AL,'.'
-	STOSB
-	INC	DI
-	STOSB
-	INC	DI
-	STOSB
-MemIt3:	POP	SI
-	ADD	SI,MaxVect
-MemIt4:	POP	BX
-	POP	CX
-	POP	DX
-	POP	DI
-	RET
-MemItem	ENDP
+;---------------------------------------------------------------
+;	Copy memory block name
+;		DS:SI - memory entry
+;---------------------------------------------------------------
+		.CODE	Subs2
+MemSetName	PROC	FAR
+		USES	AX,BX,CX,SI,DI
+		ADD	SI,OFFSET MemName
+		MOV	DI,OFFSET LineBuf1
+		MOV	CX,12
+		MOV	BX,DI
+  @@MoveChar:	LODSB
+		STOSB
+		CMP	AL,' '
+		JE	@@Next
+		MOV	BX,DI
+  @@Next:	LOOP	@@MoveChar
+		MOV	BYTE PTR ES:[BX],0
+		RET
+MemSetName	ENDP
 

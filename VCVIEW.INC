@@ -1,2166 +1,2577 @@
-;-------------------------------------------------------
-;		Version :	14.06.2000
-;-------------------------------------------------------
+;---------------------------------------------------------------
+;		Internal Viewer
+;
+;		Version:	02.06.2000
+;---------------------------------------------------------------
 
-HexLen	EQU	WORD PTR HelpBuf[190]	; Count of hex pattern
+ViewData	STRUC
+VwHandle	DW	?		; File handle
+VwBase		DW	?		; View window base
+VwSize		DW	?		; View window size
+VwStatus	DW	?		; Status line procedure
+VwSpace		DW	?		; Buffer size
+VwLoaded	DW	?		; Bytes loaded in buffer
+VwFirst		DW	?		; Offset of first line of screen
+VwFirst1	DW	?		; Offset of first line of screen (copy)
+VwColText	DW	?		; First column in text mode
+VwColHex	DW	?		; First column in hex mode
+VwHexSize	DW	?		; Bytes per line in hex mode
+VwLen		DD	?		; Size of file
+VwOffset	DD	?		; Offset of first loaded byte in buffer
+VwTextHex	DB	?		; Text / Hex mode
+VwWrap		DB	?		; Wrap / Unwrap
+VwShift		DB	?		; Shift 1 byte in DBCS mode
+Vw100pc		DB	?		; 100% displayed
+VwSrTextHex	DB	?		; String was found in Text/Hex mode
+VwSrLen		DW	?		; Length of the found string
+VwSearch	DD	?		; Saerch offset
+VwTbl		TblData	?		; Translation table
+VwBuffer	LABEL	BYTE		; View data
+ViewData	ENDS
 
-ViewDat	STRUC
-	 DB	TmpBuf+200 DUP(?)
-ViSpace	 DW	?			; Edit buffer size in paragraphs
-ViewEdit DB	?			; View / Edit
-ViStatus DB	?			; Output status line
-ViLoaded DW	?			; Bytes loaded in buffer
-ViLen	 DD	?			; Size of file
-ViOffset DD	?			; Offset of first loaded byte in buffer
-ViKeyBar DW	?			; Saved KeyBar & Clock
-ViTxHex	 DB	?			; Text / Hex mode
-ViWrap	 DB	?			; Wrap / Unwrap
-ViFirst	 DW	?			; Offset of first line of screen
-ViHandle DW	?			; File handle
-ViCol	 DW	?			; First column displayed on the screen
-ViPoint	 DW	?			; Point to address of first line
-ViEndTab DW	?			; Point to end of line table
-ViBase	 DW	?			; View window base
-ViSize	 DW	?			; View window size
-ViSrPan	 DB	?			; String was found in Hex/ASCII panel
-ViSrLen	 DB	?			; Length of the found string
-ViTmp1	 DW	?			; First byte of search string
-ViTmp2	 DW	?			; Last byte of search string
-ViSearch DD	?			; Saerch offset
-Vi100pc	 DB	?			; 100% was displayed
-ViewDat	ENDS
+		.CONST
+ReadFile_S	DB	"Reading the file",0
+Search_S	DB	"Search for the string",0
+SearchCase_S	DB	"[ ] Case sensitive",0
+SearchCancel_S	DB	"[ Search ]",0FFh,3,"[ Cancel ]",0
+SearchFor_S	DB	"Searching for",0
+SearchError_S	DB	"Could not find the string",0
+GotoOffset_S	DB	"Go to offset",0
+GotoOffsErr_S	DB	"Invalid hexadecimal offset",0
+ViewStat1_S	DB	"^3C: ^1E",0FFh,127,0FFh,127,0
+ViewStat2_S	DB	"Col^0L21> Byte^0Q /s/",0FFh,6,"%",0
+PlainText_S	DB	"Plain text",0
 
-	.CONST
-ViewE_F	DB	"VCVIEW.EXT",0
-EditE_F	DB	"VCEDIT.EXT",0
-Col_S	DB	"Col",0
-Byts_S	DB	" Bytes"
-ViFl_S	DB	" View ",0
-ViFl1_S	DB	"Loading the viewer:",0
-EdFl_S	DB	" Edit ",0
-EdFl1_S	DB	"Loading the editor:",0
-ViFi0_S	DB	" ^I",0
-ViFi1_S	DB	"^Ithe file:",0FFh,LenStr-14,0
-RdFil_S	DB	"Reading the file",0
-Srch_S	DB	"Search for the string",0FFh,LenStr-21,0
-SrFor_S	DB	"Searching for",0
-SrEr_S	DB	"Could not find the string",0
-RunEr_S	DB	"Not enough memory to load",0
-Run1_S	DB	"Can't run commands for some reason.",0
-Run2_S	DB	"Try rebooting.",0
+		.DATA
+ViewMain_T	DW	000Fh, V01_00		; Ctrl-0
+		DW	001Bh, V02_00		; Esc
+		DW	3D00h, V02_00		; F3
+		DW	4400h, V02_00		; F10
+		DW	0
+View1_T		DW	3E00h, V11_00		; F4
+		DW	4200h, V13_00		; F8
+		DW	5B00h, V14_00		; Shift-F8
+		DW	4B00h, V15_00		; Left
+		DW	4D00h, V17_00		; Right
+		DW	4800h, V19_00		; Up
+		DW	5000h, V20_00		; Down
+		DW	4900h, V21_00		; PgUp
+		DW	5100h, V22_00		; PgDn
+		DW	4700h, V23_00		; Home
+		DW	8400h, V23_00		; Ctrl-PgUp
+		DW	4F00h, V24_00		; End
+		DW	7600h, V24_00		; Ctrl-PgDn
+		DW	3F00h, V25_00		; F5
+		DW	4100h, V27_00		; F7
+		DW	5A00h, V28_00		; Shift-F7
+		DW	6400h, V29_00		; Ctrl-F7
+		DW	4000h, V10_21		; F6
+		DW	5800h, V10_21		; Shift-F5
+		DW	5900h, V10_21		; Shift-F6
+		DW	6200h, V10_21		; Ctrl-F5
+		DW	6300h, V10_21		; Ctrl-F6
+		DW	6500h, V10_21		; Ctrl-F8
+		DW	0
+View2_T		DW	1C0Dh, V11_00		; Enter
+		DW	3C00h, V12_00		; F2
+		DW	0F09h, V14_00		; Tab
+		DW	0013h, V15_00		; Ctrl-S
+		DW	7300h, V16_00		; Ctlr-Left
+		DW	0001h, V16_00		; Ctrl-A
+		DW	0004h, V17_00		; Ctrl-D
+		DW	7400h, V18_00		; Ctrl-Right
+		DW	0006h, V18_00		; Ctrl-F
+		DW	0005h, V19_00		; Ctrl-E
+		DW	0018h, V20_00		; Ctrl-X
+		DW	0012h, V21_00		; Ctrl-R
+		DW	0003h, V22_00		; Ctrl-C
+		DW	7700h, V23_00		; Ctrl-Home
+		DW	7500h, V24_00		; Ctrl-End
+		DW	0011h, V26_00		; Ctrl-Q
+		DW	0
+ReadFile_P	DB	Box_C, 0, 0, 0
+		DW	Inc0_S
+		DW	ReadFile_S
+		DW	Line1_S
+		DW	0
+GotoOffset_P	DB	Box_C, BoxCu_C, 0, 0
+		DW	Inc0_S
+		DW	GotoOffset_S
+		DW	Empty_S
+		DW	0
+GotoOffset_B	BOXHD	< GotoOffset_P, 500h, V25_30, Dialog_K, Def_M, Default_H, 0 >
+		BOXMN	< 1, 0,0,0,0, 305h, GotoOffset, 80h+8 >
+		DB	0
+GotoOffsErr_P	DB	Err_C, ErInv_C, ErInv_C, 0
+		DW	Inc0_S
+		DW	GotoOffsErr_S
+		DW	Ok_S
+		DW	0
+GotoOffsErr_B	BOXHD	< GotoOffsErr_P, 900h, 0, Dialog_K, Def_M, Default_H, 0 >
+		BOXMN	< 4, 0,0,0,0, 3FEh, OkMn_D, 0 >
+		DB	0
+Search_P	DB	Box_C, BoxCu_C, Box_C, 0
+		DW	Inc0_S
+		DW	Inc1l_S
+		DW	Empty_S
+		DW	0FFFFh
+		DW	Inc2l_S
+		DW	0FFFFh
+		DW	SearchCancel_S
+		DW	0
+Search_B	BOXHD	< Search_P, 500h, V27_20, Dialog_K, Def_M, Default_H, 0 >
+		BOXMN	< 1, 2,1,0,0, 305h, SrchStr, LenStrFull+LenStr >
+		BOXMN	< 3, 0,2,1,1, 506h, SrchCase, 0 >
+		BOXMN	< 4, 1,0,2,2, 7F4h, Search_D, 0 >
+		DB	0
+SearchFor_P	DB	Box_C, 0, 0, 0
+		DW	Inc0_S
+		DW	SearchFor_S
+		DW	Quote2_S
+		DW	0
+SearchError_P	DB	Err_C, ErInv_C, ErInv_C, 0
+		DW	Inc0_S
+		DW	SearchError_S
+		DW	Quote2_S
+		DW	Ok_S
+		DW	0
+SearchError_B	BOXHD	< SearchError_P, 900h, 0, Dialog_K, Def_M, Default_H, 0 >
+		BOXMN	< 4, 0,0,0,0, 4FEh, OkMn_D, 0 >
+		DB	0
+Status_P	DB	Menu_C
+ViewStat_T	DW	TmpBuf
+ViewGoto_T	DW	View_S
+ViewSearch_T	DW	View_S, Search_S, SearchCase_S
+ViewSearching_T	DW	View_S, 0, SrchStr
+Search_D	DB	10, 0
+		DB	10,13
+		DB	0
 
-	.DATA
-View_T	DW	001Bh, V13_00
-	DW	3D00h, V13_00
-	DW	4400h, V13_00
-	DW	4B00h, V01_00
-	DW	0013h, V01_00
-	DW	4D00h, V03_00
-	DW	0004h, V03_00
-	DW	7300h, V02_00
-	DW	0001h, V02_00
-	DW	7400h, V04_00
-	DW	0006h, V04_00
-	DW	4800h, V05_00
-	DW	0005h, V05_00
-	DW	5000h, V06_00
-	DW	0018h, V06_00
-	DW	4900h, V07_00
-	DW	0012h, V07_00
-	DW	5100h, V08_00
-	DW	0003h, V08_00
-	DW	4700h, V09_00
-	DW	7700h, V09_00
-	DW	8400h, V09_00
-	DW	4F00h, V10_00
-	DW	7500h, V10_00
-	DW	7600h, V10_00
-	DW	3E00h, V11_00
-	DW	000Dh, V11_00
-	DW	3C00h, V12_00
-	DW	4100h, V14_00
-	DW	5A00h, V15_00
-	DW	0
-ViewPar	DB	0,'Socha',0
-	DW	11Fh
-RunEr_P	DB	Err_C, ErInv_C, ErInv_C, 0
-	DB	4, 1
-	DW	OFFSET ErrBuf
-	DW	TmpBuf
-	DB	0, 50
-	DW	OFFSET Err_S
-	DW	OFFSET Inc_S
-	DW	OFFSET Var_S
-	DW	OFFSET Ok_S
-RunEr_B	BOXHD	< RunEr_P, 928h, 0, 2, 0FFh, 0FFh, 2 >
-	BOXMN	< 4, 0,0,0,0, 426h, TmpBuf, OkMn_D >
-	DB	0
-ViFil_P	DB	Box_C, BoxCu_C, 0, 0
-	DB	3, 0
-	DW	WinBuf
-	DW	ViFi0_S
-	DW	ViFi1_S
-	DW	Empty_S
-ViFil_B	DW	ViFil_P, 528h, 0
-	DB	1, 2, 0, 0
-	DB	1
-	DB	0, 0, 0, 0
-	DW	305h, ViewFil, 200h+LenStr
-	DB	0
-Viewr_P	DB	Box_C, 0, 0, 0
-	DB	3, 1
-	DW	WinBuf
-	DW	TmpBuf
-	DB	7, 64
-	DW	ViFl_S
-	DW	ViFl1_S
-	DW	Var_S
-Editr_P	DB	Box_C, 0, 0, 0
-	DB	3, 1
-	DW	WinBuf
-	DW	TmpBuf
-	DB	7, 64
-	DW	EdFl_S
-	DW	EdFl1_S
-	DW	Var_S
-RdFil_P	DB	Box_C, 0, 0, 0
-	DB	3, 1
-	DW	WinBuf
-	DW	ViewFil
-	DB	7, 64
-	DW	Inc_S
-	DW	RdFil_S
-	DW	Var_S
-Srch_P	DB	Box_C, BoxCu_C, 0, 0
-	DB	3, 0
-	DW	WinBuf
-	DW	Inc_S
-	DW	Srch_S
-	DW	Empty_S
-Srch_B	DW	Srch_P, 528h, 0
-	DB	1, 0FFh, 0, 0
-	DB	1
-	DB	0, 0, 0, 0
-	DW	305h, SrchStr, LenStr
-	DB	0
-SrFor_P	DB	Box_C, 0, 0, 0
-	DB	3, 1
-	DW	WinBuf
-	DW	SrchStr
-	DB	0, LenStr
-	DW	Inc_S
-	DW	SrFor_S
-	DW	Kov_S
-FndEr_P	DB	Err_C, ErInv_C, ErInv_C, 0
-	DB	4, 1
-	DW	ErrBuf
-	DW	ViewFil
-	DB	7, 64
-	DW	Inc_S
-	DW	NoFnd_S
-	DW	Var_S
-	DW	Ok_S
-FndEr_B	DW	FndEr_P, 928h, 0
-	DB	1, 0FFh, 0, 2
-	DB	4
-	DB	0, 0, 0, 0
-	DW	426h, TmpBuf, OkMn_D
-	DB	0
-SrEr_P	DB	Err_C, ErInv_C, ErInv_C, 0
-	DB	4, 1
-	DW	WinBuf+2000
-	DW	SrchStr
-	DB	0, LenStr
-	DW	Inc_S
-	DW	SrEr_S
-	DW	Kov_S
-	DW	Ok_S
-SrEr_B	DW	SrEr_P, 928h, 0
-	DB	1, 0FFh, 0, 0
-	DB	4
-	DB	0, 0, 0, 0
-	DW	426h, TmpBuf, OkMn_D
-	DB	0
+		.CODE
+;---------------------------------------------------------------
+;	Load file and init variables
+;		DS:BX - translation table
+;		   AL - text / hex mode
+;	Return:	   DS - view buffer
+;---------------------------------------------------------------
+ViewLoad	PROC	FAR
+		PUSH	ES
+		PUSH	DS
+		PUSH	BX
+		PUSH	AX
+		PUSH	ES
+		POP	DS
+		MOV	BX,500h
+		MOV	DX,OFFSET ReadView_T
+		MOV	BP,OFFSET ReadFile_P
+		CALL	DialBox
+		CALL	Window
+		MOV	SI,OFFSET SourceFile
+		CMP	DS:ArcPathName,0
+		JE	@@Init
+		MOV	DI,OFFSET TmpBuf
+		MOV	SI,OFFSET VcTempArc_S
+		MOV	AX,DS:TempDirNumb
+		PUSH	DI
+		CALL	MakePathName
+		CALL	AddFile
+		MOV	SI,OFFSET SourceFile
+		CALL	CutPath
+		CALL	MvzLine
+		POP	SI
+  @@Init:	MOV	DL,DS:Columns
+		MOV	DH,DS:Lines
+		SUB	DH,2
+		MOV	BX,100h
+		MOV	BP,0FFFh
+		MOV	AH,0
+		CALL	ViewInit
+		PUSH	DS
+		POP	ES
+		POP	AX
+		POP	SI
+		POP	DS
+		JC	@@Restore
+		MOV	ES:VwTextHex,AL
+		MOV	AX,DS
+		OR	AX,AX
+		JE	@@Restore
+		MOV	DI,OFFSET VwTbl
+		MOV	CX,SIZE TblData
+		REP	MOVSB
+  @@Restore:	PUSH	ES
+		POP	DS
+		POP	ES
+		PUSHF
+		CALL	ResWin
+		POPF
+		JNC	@@Exit
+		CALL	Window
+		STC
+  @@Exit:	RET
+ViewLoad	ENDP
 
-	.CODE
-F43_00:	XOR	AX,AX			; View...
-	JMP	F44_01
+;---------------------------------------------------------------
+;	View file
+;		   DS - view buffer
+;		DI SI - offset
+;---------------------------------------------------------------
+ViewFile	PROC	FAR
+		MOV	AX,100h
+		XCHG	AL,ES:Clock
+		XCHG	AH,ES:KeyBar
+		PUSH	AX
+		PUSH	DI
+		PUSH	SI
+		MOV	DS:VwStatus,OFFSET ViewStat0 ; Init status line
+		PUSH	DS
+		PUSH	DS:VwLen.Hi
+		PUSH	DS:VwLen.Lo
+		CMP	DS:VwHandle,0FFFEh
+		PUSH	ES
+		POP	DS
+		MOV	DS:HlpPage,ViewKeys_H
+		MOV	SI,OFFSET SourceFile
+		JB	V00_06
+		CALL	CutPath
+V00_06:		MOV	DI,OFFSET TmpBuf
+		PUSH	DI
+		CALL	MvzLine
+		POP	SI
+		MOV	AL,DS:Columns
+		MOV	AH,0
+		PUSH	AX
+		SUB	AL,47
+		CALL	ShrtLin
+		POP	AX
+		MOV	DS,CS:SubsSeg
+		MOV	BP,OFFSET Status_P
+		XOR	BX,BX
+		MOV	DX,OFFSET ViewFile_T
+		MOV	SI,OFFSET ViewStat1_S
+		CALL	NgLine
+		POP	ES:TmpBuf.Lo
+		POP	ES:TmpBuf.Hi
+		MOV	BX,AX
+		SUB	BX,38
+		MOV	DX,OFFSET ViewStat_T
+		MOV	SI,OFFSET ViewStat2_S
+		CALL	NgLine
+		POP	DS
+		POP	SI
+		POP	BX
+		MOV	AX,SI			; Set position
+		AND	AX,BX
+		INC	AX
+		JZ	V00_07
+		PUSH	SI
+		MOV	AL,DS:VwTextHex
+		MOV	SI,OFFSET VwTbl
+		CALL	PrepareSearch
+		POP	SI
+		CALL	V28_50
+		CALL	V10_10
+		JMP	V00_10
+V00_07:		CALL	ViewStatus
+		CALL	ViewScreen
 
-F44_00:	MOV	AX,1			; Edit...
-F44_01:	PUSH	ES
-	POP	DS
-	MOV	DX,OFFSET ViFl_S+1
-	CMP	AL,0
-	JZ	F44_02
-	MOV	DX,OFFSET EdFl_S+1
-F44_02:	PUSH	AX
-	ADD	AL,18
-	MOV	DS:HlpPage,AL
-	MOV	BP,OFFSET ViFil_B
-	CALL	Dialog
-	POP	AX
-	JNE	F44_03
-	CMP	DS:ViewFil,0
-	JE	F44_03
-	JMP	F34_11
-F44_03:	JMP	Func04
+V00_10:		MOV	DI,OFFSET MouseCur	; Input
+		XOR	AX,AX
+		STOSW
+		MOV	AX,102h
+		STOSW
+		MOV	AL,ES:Pointers[6]
+		MOV	AH,0FFh
+		STOSW
+		MOV	AL,ViewFile_K
+		CMP	DS:VwTextHex,0
+		JNZ	V00_11
+		INC	AX
+		CMP	DS:VwWrap,0
+		JZ	V00_11
+		INC	AX
+V00_11:		CMP	DS:VwTbl.Translate,OFFSET TransDBCS
+		JNE	V00_12
+		ADD	AL,3
+V00_12:		CMP	DS:VwHandle,0FFFEh
+		JAE	V00_13
+		ADD	AL,6
+V00_13:		CALL	Input
+		MOV	ES:MouseCur,0FFh
+		CMP	AH,0FCh			; Mouse
+		JNE	V00_14
+		CALL	GetMous
+		JZ	V00_10
+		CMP	CX,2
+		JB	V00_16
+		MOV	AH,0FCh
+		MOV	BX,DS:VwBase
+		MOV	DX,DS:VwSize
+		CALL	InWind
+		JNC	V00_15
+		CALL	LeaveTm
+		JMP	V00_10
+V00_14:		CMP	ES:Quote,0
+		JNZ	V00_15
+		MOV	SI,OFFSET ViewMain_T
+		CALL	Case
+V00_15:		CALL	ViewMain
+		JMP	V00_10
+V00_16:		CALL	MouseCtrlO
+		JNC	V00_10
 
-F63_00:	MOV	AX,100h			; Internal viewer
-	JMP	F34_01
+V01_00:		XOR	BX,BX			; ^O - user screen
+		MOV	DL,ES:Columns
+		MOV	DH,1
+		CALL	SavWin
+		MOV	DH,ES:Lines
+		CALL	ResUser
+		CALL	PutPrompt
+		CALL	Window
+		XOR	AX,AX
+		MOV	ES:KeyBar,AL
+		MOV	DI,OFFSET MouseCur
+		STOSW
+		MOV	AX,102h
+		STOSW
+		MOV	AL,ES:Pointers[6]
+		MOV	AH,0FFh
+		STOSW
+V01_01:		MOV	AL,Empty_K
+		CALL	Input
+		CMP	AH,0FCh
+		JNE	V01_03
+V01_02:		CALL	GetMous
+		JZ	V01_01
+		CMP	CX,2
+		JAE	V01_02
+		CALL	MouseCtrlO
+		JNC	V01_01
+V01_03:		MOV	ES:KeyBar,1
+		MOV	ES:BarPrev,0FFh
+		MOV	ES:MouseCur,0FFh
+		CALL	ResWin
+		CALL	Window
+		JMP	V00_07
 
-F64_00:	MOV	AX,101h			; Internal editor
-	JMP	F34_01
+V02_00:		MOV	BX,DS:VwHandle		; Exit
+		CMP	BX,0FFFEh
+		JAE	V02_01
+		MOV	AH,3Eh
+		CALL	Intr21
+V02_01:		POP	AX
+		MOV	ES:Clock,AL
+		MOV	ES:KeyBar,AH
+		RET
+ViewFile	ENDP
 
-F33_00:	XOR	AX,AX			; View
-	JMP	F34_01
+;---------------------------------------------------------------
+;	View - main module
+;		   DS - view segment
+;		   AX - keystroke
+;	Return:	   AX - keystroke or 0
+;---------------------------------------------------------------
+ViewMain	PROC	NEAR
+		MOV	ES:MouseWin,0
+		MOV	ES:MouseCmd,0
+		CALL	ClrKbd
+		CMP	AH,0FCh
+		JNE	V10_04
+V10_00:		CALL	GetMous			; Mouse
+		JZ	V10_21
+		MOV	BX,DS:VwBase
+		MOV	DX,DS:VwSize
+		CMP	ES:MouseWin,0
+		JNZ	V10_01
+		CALL	InWind
+		JC	V10_02
+V10_01:		MOV	ES:MouseWin,1
+		PUSH	BX
+		MOV	AL,DH
+		CBW
+		MOV	BL,3
+		DIV	BL
+		MOV	SI,4800h
+		ADD	BH,AL
+		CMP	CH,BH
+		POP	BX
+		JB	V10_03
+		MOV	SI,5000h
+		ADD	BH,DH
+		SUB	BH,AL
+		CMP	CH,BH
+		JAE	V10_03
+		MOV	AL,DL
+		SHR	AL,1
+		SHR	AL,1
+		MOV	SI,4B00h
+		ADD	BL,AL
+		CMP	CL,BL
+		JB	V10_03
+		MOV	SI,4D00h
+		SUB	BL,AL
+		ADD	BL,DL
+		SUB	BL,AL
+		CMP	CL,BL
+		JAE	V10_03
+		MOV	ES:MouseCmd,0
+V10_02:		CALL	LeaveTm
+		JMP	V10_20
+V10_03:		CALL	MouseRepeat
+		JNC	V10_20
+		MOV	AX,SI
+V10_04:		OR	AH,AH			; Commands
+		JE	V10_05
+		CMP	ES:Quote,0
+		JZ	V10_06
+V10_05:		MOV	ES:Quote,0
+		PUSH	AX
+		MOV	AL,' '
+		CALL	V26_10
+		POP	AX
+		CMP	AL,0
+		JZ	V10_21
+		JMP	V27_10
+V10_06:		MOV	SI,OFFSET View1_T
+		CMP	DS:VwSize.Y,0
+		JNE	V10_09
+		OR	AH,AH
+		JE	V10_22
+		PUSH	DS
+		MOV	DS,CS:SubsSeg
+V10_07:		MOV	CX,DS:[SI]
+		ADD	SI,4
+		JCXZ	V10_08
+		CMP	AL,CL
+		JNE	V10_07
+		OR	CH,CH
+		JE	V10_08
+		CMP	AH,CH
+		JNE	V10_07
+V10_08:		POP	DS
+		JE	V10_21
+		JMP	V10_22
+V10_09:		CALL	Case
+		MOV	CL,DS:VwSize.X
+		CMP	CL,ES:Columns
+		JB	V10_22
+		MOV	SI,OFFSET View2_T
+		CALL	Case
+		CMP	AL,' '
+		JB	V10_22
+		JMP	V27_10
+V10_10:		CALL	ViewStatus		; Output screen
+		CALL	ViewScreen
+		JNC	V10_20
+V10_11:		CALL	ViewChk100
+		JNC	V10_20
+		CALL	ViewReadMore
+		JNC	V10_12
+		CALL	ViewScreen
+		JNC	V10_20
+		CALL	ViewChk100
+		JNC	V10_20
+V10_12:		MOV	AX,DS:VwSpace
+		SHR	AX,1
+		CMP	AX,DS:VwFirst
+		JA	V10_20
+		CALL	ViewReadNext
+		MOV	SI,DS:VwFirst
+		CALL	ViewBegLine
+		MOV	DS:VwFirst,SI
+		MOV	DS:VwFirst1,0FFFFh
+		CALL	ViewScreen
+		JNC	V10_20
+		CALL	ViewChk100
+V10_20:		CMP	ES:MouseWin,0
+		JNZ	V10_00
+V10_21:		XOR	AX,AX
+V10_22:		MOV	ES:MouseWin,0
+		MOV	ES:MouseCmd,0
+		RET
+ViewMain	ENDP
 
-F34_00:	MOV	AX,1			; Edit
-F34_01:	CMP	DS:Visible,0
-	JZ	F44_01
-	CMP	DS:WinTyp,0
-	JNE	F34_02
-	MOV	SI,DS:CurAdr
-	CMP	SI,DS:EndBuf
-	JAE	F44_03
-	TEST	DS:[SI].AttrF,10h
-	JNZ	F44_03
-	MOV	DI,OFFSET ViewFil
-	MOV	CX,13
-	REP	MOVSB
-	JMP	F34_11
-F34_02:	CMP	AL,0
-	JZ	F44_01
-	CMP	DS:WinTyp,2
-	JNE	F44_01
-F34_10:	CALL	BegBX			; Edit 'dirinfo'
-	CALL	SizDX
-	PUSH	CS
-	POP	DS
-	MOV	SI,OFFSET DrIn_F
-	MOV	DI,OFFSET ViewFil
-	MOV	CX,13
-	PUSH	DI
-	REP	MOVSB
-	POP	SI
-	CALL	LetLin
-	PUSH	ES
-	POP	DS
-	ADD	BX,0B02h
-	SUB	DX,0C04h
-	MOV	DS:ViBase,BX
-	MOV	DS:ViSize,DX
-	DEC	BH
-	ADD	BL,15
-	MOV	DX,106h
-	CALL	BasAdr
-	MOV	SI,OFFSET EdFl_S
-	MOV	CX,6
-	MOV	AH,Slct_C
-	CALL	Color
-	CALL	MvsBwc
-	MOV	DL,1
-	MOV	AL,2
-	JMP	V00_02
-F34_11:	MOV	BX,OFFSET AltView
-	CMP	AL,0
-	JE	F34_12
-	MOV	BX,OFFSET AltEdit
-F34_12:	CMP	BYTE PTR ES:[BX],0
-	JNE	F34_13
-	OR	AH,AH
-	MOV	AH,0
-	JNE	F34_13
-	MOV	AH,1
-F34_13:	MOV	BL,AL
-	OR	AH,AH
-	JNZ	F34_15
-	CALL	HidCur			; Load extension file
-	MOV	AL,2
-	CALL	PutMnu
-	MOV	BP,OFFSET ViewE_F
-	OR	BL,BL
-	JZ	F34_14
-	MOV	BP,OFFSET EditE_F
-F34_14:	MOV	DX,OFFSET TmpBuf
-	PUSH	CS
-	POP	DS
-	MOV	SI,BP
-	MOV	DI,DX
-	MOV	CX,13
-	REP	MOVSB
-	PUSH	ES
-	POP	DS
-	CALL	ChgDisk
-	JC	F34_17
-	MOV	AL,40h
-	CALL	OpenFil
-	JNC	F34_18
-	CMP	AL,2
-	JNE	F34_17
-	MOV	SI,BP
-	MOV	DI,DX
-	CALL	MainFil
-	CALL	ChgDisk
-	JNC	F34_16
-F34_15:	MOV	DL,BL
-	JMP	V00_00
-F34_16:	MOV	AL,40h
-	CALL	OpenFil
-	JNC	F34_18
-	CMP	AL,3
-	JBE	F34_15
-F34_17:	JMP	Func04
-F34_18:	MOV	DI,BX
-	MOV	BX,AX
-	MOV	DX,OFFSET MenuBuf
-	MOV	CX,LenMenu-1
-	MOV	AH,3Fh
-	CALL	Intr21
-	PUSHF
-	PUSH	AX
-	MOV	AH,3Eh
-	CALL	Intr21
-	POP	BX
-	POP	CX
-	JC	F34_17
-	PUSH	CX
-	POPF
-	JC	F34_17
-	MOV	BYTE PTR DS:MenuBuf[BX],1Ah
-	MOV	BX,DI
-	MOV	SI,OFFSET ViewFil	; Test extension file
-	CALL	CutPath
-	CALL	FindExt
-	OR	SI,SI
-	JE	F34_15
-	CALL	F34_30
-	JC	F34_15
-	MOV	BP,1
-	PUSH	BX
-	CALL	F34_40
-	POP	BX
-	JC	F34_20
-	MOV	AL,' '
-	STOSB
-	JMP	Run_00
-F34_20:	CALL	ChgDisk			; Standard viewer
-	JC	F34_21
-	MOV	CX,27h
-	MOV	AH,4Eh
-	CALL	Intr21
-	JNC	F34_22
-	CMP	AX,53h
-	JE	F34_21
-	JMP	F34_15
-F34_21:	JMP	Func04
-F34_22:	MOV	SI,OFFSET ViewFil
-	MOV	DI,OFFSET TmpBuf[100+1]
-	MOV	CX,LenStr+1
-	PUSH	DI
-	CALL	MvzLine
-	POP	SI
-	MOV	AX,DI
-	SUB	AX,SI
-	ADD	AL,45
-	MOV	DS:TmpBuf[100],AL
-	MOV	AL,0
-	MOV	BP,OFFSET Viewr_P
-	CMP	BL,0
-	JE	Aexec0
-	MOV	BP,OFFSET Editr_P
-Aexec0:	PUSH	AX
-	MOV	BX,528h
-	CALL	DialBox
-	CALL	Window
-	MOV	WORD PTR DS:[TmpBuf+95],BX
-	MOV	WORD PTR DS:[TmpBuf+97],DX
-	MOV	BH,0
-	MOV	AH,3
-	INT	10h
-	MOV	WORD PTR DS:[TmpBuf+93],CX
-	PUSH	CS
-	POP	DS
-	MOV	SI,OFFSET ViewPar
-	MOV	CX,9
-	PUSH	DI
-	REP	MOVSB
-	MOV	CX,36
-	MOV	AL,0
-	REP	STOSB
-	MOV	AL,0Dh
-	STOSB
-	PUSH	ES
-	POP	DS
-	POP	DI
-	POP	AX
-	MOV	DS:[DI+15],AL
-	MOV	AL,DS:ColTyp
-	MOV	DS:[DI+9],AL
-	CMP	DS:Mouse,0
-	JE	Aexec1
-	MOV	BYTE PTR DS:[DI+11],0FFh
-	MOV	AL,DS:LftMous
-	MOV	DS:[DI+12],AL
-	MOV	BYTE PTR DS:[DI+13],1
-Aexec1:	MOV	BX,DS:ViewSeg
-	MOV	AX,ES
-	SUB	BX,AX
-	ADD	BX,((MinView-1) SHR 4)+1
-	MOV	AH,4Ah
-	INT	21h
-	MOV	BX,OFFSET EPB
-	MOV	DS:[BX].CmdLine.Offs,OFFSET TmpBuf+100
-	MOV	DS:[BX].CmdLine.Segm,ES
-	MOV	DX,OFFSET TmpBuf
-	MOV	SI,DX
-	CALL	LetLin
-	MOV	AX,4B00h
-	CALL	Intr21
-	PUSHF
-	PUSH	AX
-	MOV	BX,0FFFFh
-	MOV	AH,4Ah
-	INT	21h
-	MOV	AH,4Ah
-	INT	21h
-	CALL	HidCur
-	PUSH	ES
-	POP	DS
-	CALL	SavMous
-	CALL	IniMous
-	POP	AX
-	POPF
-	JNC	Aexec3
-	CMP	AX,53h
-	JE	Aexec3
-	MOV	DX,OFFSET RunEr_S
-	CMP	AX,8
-	JE	Aexec2
-	CMP	AX,7
-	JE	Aexec2
-	MOV	DX,OFFSET Run1_S
-	MOV	SI,OFFSET Run2_S
-	PUSH	CS
-	POP	DS
-	MOV	DI,OFFSET TmpBuf
-	MOV	CX,80
-	REP	MOVSB
-	PUSH	ES
-	POP	DS
-Aexec2:	MOV	BP,OFFSET RunEr_B
-	CALL	Dialog
-Aexec3:	MOV	BX,WORD PTR DS:[TmpBuf+95]
-	MOV	DX,WORD PTR DS:[TmpBuf+97]
-	MOV	SI,OFFSET WinBuf
-	CALL	ResWin
-	XOR	BX,BX
-	MOV	DL,80
-	MOV	DH,DS:Lines
-	CALL	Window
-	MOV	CX,WORD PTR DS:[TmpBuf+93]
-	MOV	AH,1
-	INT	10h
-	JMP	FncEx1
+V11_00:		CALL	ViewReload		; F4 - ASCII / Hex
+		MOV	BX,OFFSET VwTextHex
+		JMP	V12_01
 
-F34_30	PROC	NEAR
-	CALL	FndLet
-	CALL	IsCrLfS
-	JE	F34_31
-	DEC	SI
-	CMP	AL,1Ah
-	JE	F34_33
-	DEC	SI
-	CLC
-	RET
-F34_31:	MOV	AX,DS:[SI]
-	CMP	AL,' '
-	JE	F34_30
-	CMP	AL,9
-	JE	F34_30
-	CALL	IsCrLf
-	JE	F34_32
-	CMP	AL,"'"
-	JNE	F34_33
-F34_32:	CALL	IsCrLfS
-	JE	F34_31
-	DEC	SI
-	CMP	AL,1Ah
-	JNE	F34_32
-F34_33:	STC
-	RET
-F34_30	ENDP
+V12_00:		CMP	DS:VwTextHex,0		; F2 - Wrap / Unwrap
+		JNZ	V10_20
+		CALL	ViewReload
+		MOV	BX,OFFSET VwWrap
+V12_01:		CMP	BYTE PTR DS:[BX],0
+		MOV	BYTE PTR DS:[BX],0
+		JNZ	V12_02
+		MOV	BYTE PTR DS:[BX],1
+V12_02:		MOV	SI,DS:VwFirst1
+		CMP	SI,0FFFFh
+		JNE	V12_03
+		MOV	SI,DS:VwFirst
+		MOV	DS:VwFirst1,SI
+V12_03:		CALL	ViewBegLine
+		JNC	V12_04
+		CMP	DS:VwTextHex,0
+		JZ	V12_04
+		CALL	ViewNextLine
+V12_04:		MOV	DS:VwFirst,SI
+		JMP	V10_10
 
-F34_40	PROC	NEAR
-	MOV	DI,SI
-	MOV	AX,DS:[SI]
-	CMP	AH,':'
-	JNE	F34_41
-	CALL	UpCase
-	CMP	AL,'A'
-	JB	F34_45
-	CMP	AL,'Z'
-	JA	F34_45
-	INC	SI
-	INC	SI
-F34_41:	LODSW
-	DEC	SI
-	CMP	AL,'!'
-	JE	F34_45
-	CALL	IsCrLf
-	JE	F34_42
-	CMP	AL,1Ah
-	JE	F34_42
-	CMP	AL,' '
-	JE	F34_42
-	CMP	AL,9
-	JNE	F34_41
-F34_42:	DEC	SI
-	PUSH	SI
-	SUB	SI,4
-	MOV	BX,OFFSET Menu_F+1
-	MOV	CX,1
-	OR	BP,BP
-	JNZ	F34_43
-	MOV	CX,4
-F34_43:	LODSB
-	CALL	UpCase
-	INC	BX
-	CMP	AL,CS:[BX]
-	LOOPE	F34_43
-	POP	SI
-	JNE	F34_45
-	PUSH	SI
-	CALL	F34_30
-	POP	SI
-	JNC	F34_45
-	MOV	BYTE PTR DS:[SI],0
-	SUB	SI,DI
-	CMP	SI,LenPath+12
-	JAE	F34_45
-	MOV	SI,DI
-	CALL	CutPath
-	CMP	SI,DI
-	MOV	DX,OFFSET TmpBuf
-	MOV	SI,DX
-	JNE	F34_44
-	CALL	CutPath
-F34_44:	XCHG	SI,DI
-	MOV	CX,LenPath+13
-	REP	MOVSB
-	STC
-	RET
-F34_45:	DEC	DI
-	MOV	SI,DI
-	CLC
-	RET
-F34_40	ENDP
+V13_00:		CALL	ViewReload		; F8 - Table
+		MOV	SI,OFFSET VwTbl
+		MOV	AL,0
+		CALL	TableSelect
+		JC	V10_20
+		JMP	V12_02
 
-V00_00:	MOV	AL,2
-V00_01:	MOV	ES:ViBase,100h
-	MOV	BL,80
-	MOV	BH,ES:Lines
-	SUB	BH,2
-	MOV	ES:ViSize,BX
-V00_02:	MOV	ES:WinMous,0
-	CALL	PutMnu
-	PUSH	ES
-	POP	DS
-	MOV	DS:ViewEdit,DL
-	OR	DL,DL
-	MOV	DX,OFFSET ViFl_S
-	JZ	V00_03
-	MOV	DX,OFFSET EdFl_S
-V00_03:	MOV	BX,528h
-	MOV	BP,OFFSET RdFil_P
-	CALL	DialBox
-	CALL	Window
-	MOV	CX,DX
-	MOV	DX,OFFSET ViewFil
-	CALL	ChgDisk
-	JC	V00_05
-	MOV	AL,40h
-	CALL	OpenFil
-	JNC	V00_06
-	CMP	AX,53h
-	JE	V00_05
-	MOV	DX,OFFSET ViFl_S
-	CMP	DS:ViewEdit,0
-	JZ	V00_04
-	CMP	AX,2
-	MOV	AX,0FFFFh
-	JE	V00_06
-	MOV	DX,OFFSET EdFl_S
-V00_04:	MOV	BP,OFFSET FndEr_B
-	CALL	Dialog
-V00_05:	MOV	DX,CX
-	CALL	ResWin
-	CALL	Window
-	JMP	Func04
-V00_06:	CALL	TstBrk
-	JC	V00_05
-	PUSH	SI
-	PUSH	CX
-	PUSH	BX
-	MOV	DS:ViHandle,AX
-	MOV	BX,AX
-	CMP	BX,0FFFFh
-	JE	V00_07
-	XOR	CX,CX
-	XOR	DX,DX
-	MOV	AX,4202h
-	CALL	Intr21
-	JNC	V00_08
-V00_07:	XOR	DX,DX
-	XOR	AX,AX
-V00_08:	MOV	DS:ViLen.Lo,AX
-	MOV	DS:ViLen.Hi,DX
-	XOR	CX,CX
-	XOR	DX,DX
-	MOV	AX,4200h
-	CALL	Intr21
-	MOV	AL,DS:Clock
-	MOV	AH,DS:KeyBar
-	MOV	DS:ViKeyBar,AX
-	POP	AX
-	POP	DX
-	POP	SI
-	CMP	DS:ViewEdit,0
-	JZ	V00_10
-	JMP	T00_00
-V00_10:	MOV	AX,ES
-	ADD	AX,DS:FreMem2
-	SUB	AX,DS:ViewSeg
-	CMP	AX,0FFEh
-	JBE	V00_11
-	MOV	AX,0FFEh
-V00_11:	MOV	CL,4
-	SHL	AX,CL
-	MOV	DS:ViSpace,AX
-	MOV	CX,AX
-	MOV	DS,DS:ViewSeg
-	XOR	DX,DX
-	CALL	V55_00
-	PUSH	DS
-	PUSH	ES
-	POP	DS
-	XOR	AX,AX
-	CMP	AX,DS:ViLen.Hi
-	JNE	V00_12
-	MOV	CX,DS:ViLen.Lo
-V00_12:	MOV	DS:ViLoaded,CX
-	MOV	DS:ViOffset.Lo,AX
-	MOV	DS:ViOffset.Hi,AX
-	MOV	DS:ViFirst,AX
-	MOV	DS:ViCol,AX
-	MOV	DS:ViTxHex,AL
-	MOV	DS:Clock,AL
-	MOV	DS:KeyBar,1
-	MOV	DS:ViWrap,1
-	MOV	DS:ViSearch.Lo,0FFF0h
-	MOV	DS:ViSearch.Hi,0FFFFh
-	MOV	DS:HlpPage,3
-	CMP	DS:ViSize.X,79
-	JB	V00_14
-	MOV	DI,OFFSET ScrBuf[0]	; Status line
-	MOV	AH,Menu_C
-	CALL	Color
-	MOV	CX,80
-	MOV	AL,' '
-	REP	STOSW
-	MOV	SI,OFFSET ViFl_S+1
-	MOV	DI,OFFSET ScrBuf[0]
-	MOV	CX,4
-	CALL	MvsBwc
-	MOV	AL,':'
-	STOSW
-	MOV	SI,OFFSET Col_S
-	MOV	DI,OFFSET ScrBuf[2*40]
-	MOV	CX,3
-	CALL	MvsBwc
-	PUSH	AX
-	MOV	SI,OFFSET ViewFil
-	MOV	DI,OFFSET TmpBuf
-	MOV	CX,LenPath+13
-	PUSH	DI
-	REP	MOVSB
-	POP	SI
-	CALL	LetLin
-	MOV	AX,33
-	CALL	ShrtLin
-	MOV	DI,OFFSET ScrBuf[2*6]
-	CALL	MovDz0
-	MOV	DI,OFFSET TmpBuf
-	MOV	SI,DI
-	MOV	CX,DS:ViLen.Lo
-	MOV	BX,DS:ViLen.Hi
-	MOV	AL,3
-	CALL	Number
-	MOV	DI,OFFSET ScrBuf[2*51]
-	CALL	MovDz0
-	POP	AX
-	MOV	SI,OFFSET Byts_S
-	MOV	CX,6
-	CMP	DS:ViLen.Lo,1
-	JNE	V00_13
-	CMP	DS:ViLen.Hi,0
-	JNE	V00_13
-	DEC	CX
-V00_13:	CALL	MvsBwc
-	MOV	BYTE PTR DS:ScrBuf[2*78],'%'
-	MOV	AL,1
-V00_14:	MOV	DS:ViStatus,AL
-	POP	DS
-V00_15:	XOR	SI,SI
-	MOV	DI,ES:ViSpace
-	CALL	V60_00
+V14_00:		CMP	DS:VwTbl.Translate,OFFSET TransDBCS ; Shift-F8 - Shift
+		JNE	V10_20
+		CALL	ViewReload
+		MOV	BX,OFFSET VwShift
+		JMP	V12_01
 
-V00_20:	CALL	V25_00			; Output screen
-	CALL	V30_00
-	JNC	V00_30
-V00_21:	CALL	V40_00
-	JNC	V00_30
-	MOV	AX,ES:ViSpace
-	SHR	AX,1
-	CMP	ES:ViFirst,AX
-	JB	V00_30
-	CALL	V50_00			; Continue read
-V00_22:	CALL	V30_00
+V15_00:		MOV	BL,1			; Left
+		JMP	V16_01
 
-V00_30:	CALL	GetMous			; Mouse
-	JNZ	V00_31
-	MOV	ES:WinMous,0
-	JMP	V00_40
-V00_31:	CALL	ClrKbd
-	MOV	BX,ES:ViBase
-	MOV	DX,ES:ViSize
-	CMP	ES:WinMous,0
-	JNZ	V00_32
-	CALL	InWind
-	JC	V00_30
-V00_32:	MOV	ES:WinMous,1
-	PUSH	BX
-	MOV	AL,DH
-	CBW
-	MOV	BL,3
-	DIV	BL
-	ADD	BH,AL
-	CMP	CH,BH
-	POP	BX
-	JAE	V00_33
-	JMP	V05_00
-V00_33:	ADD	BH,DH
-	SUB	BH,AL
-	CMP	CH,BH
-	JB	V00_34
-	JMP	V06_00
-V00_34:	MOV	AL,DL
-	SHR	AL,1
-	SHR	AL,1
-	ADD	BL,AL
-	CMP	CL,BL
-	JAE	V00_35
-	JMP	V01_00
-V00_35:	SUB	BL,AL
-	ADD	BL,DL
-	SUB	BL,AL
-	CMP	CL,BL
-	JB	V00_40
-	JMP	V03_00
+V16_00:		MOV	BL,DS:VwSize.X		; ^Left
+		SHR	BL,1
+V16_01:		CALL	ViewReload
+		MOV	SI,OFFSET VwColText
+		CMP	DS:VwTextHex,0
+		JZ	V16_02
+		MOV	SI,OFFSET VwColHex
+V16_02:		MOV	AX,DS:[SI]
+		MOV	BH,0
+		SUB	AX,BX
+		JAE	V16_10
+		XOR	AX,AX
+V16_10:		CMP	AX,DS:[SI]
+		JE	V10_20
+		MOV	DS:[SI],AX
+		JMP	V10_10
 
-V00_40:	MOV	AL,3			; Input
-	CMP	ES:ViTxHex,0
-	JNZ	V00_41
-	INC	AX
-	CMP	ES:ViWrap,0
-	JZ	V00_41
-	INC	AX
-V00_41:	CALL	Input
-	CALL	ClrKbd
-	CMP	AH,0FCh
-	JE	V00_42
-	MOV	SI,OFFSET View_T
-	CALL	Case
-V00_42:	JMP	V00_30
+V17_00:		MOV	BL,1			; Right
+		JMP	V18_01
 
-V01_00:	MOV	BX,1			; Left
-	JMP	V02_01
+V18_00:		MOV	BL,DS:VwSize.X		; ^Right
+		SHR	BL,1
+V18_01:		CALL	ViewReload
+		MOV	SI,OFFSET VwColText
+		MOV	CL,DS:VwSize.X
+		MOV	CH,0
+		NOT	CX
+		CMP	DS:VwTextHex,0
+		JZ	V18_02
+		MOV	SI,OFFSET VwColHex
+		MOV	AX,DS:VwHexSize
+		MOV	CX,AX
+		SHL	CX,1
+		SHL	CX,1
+		DEC	AX
+		SHR	AX,1
+		SHR	AX,1
+		ADD	CX,AX
+		ADD	CX,13
+		MOV	AL,DS:VwSize.X
+		MOV	AH,0
+		SUB	CX,AX
+		JAE	V18_02
+		XOR	CX,CX
+V18_02:		MOV	BH,0
+		MOV	AX,DS:[SI]
+		ADD	AX,BX
+		CMP	AX,CX
+		JBE	V16_10
+		MOV	AX,CX
+		JMP	V16_10
 
-V02_00:	MOV	BX,40			; ^Left
-V02_01:	CMP	ES:ViTxHex,0
-	JNZ	V00_42
-	MOV	AX,ES:ViCol
-	OR	AX,AX
-	JE	V00_42
-	SUB	AX,BX
-	JAE	V02_02
-	XOR	AX,AX
-V02_02:	CMP	AX,ES:ViCol
-	JE	V00_42
-	MOV	ES:ViCol,AX
-	JMP	V00_20
+V19_00:		CALL	ViewReload			; Up
+		MOV	DS:VwFirst1,0FFFFh
+V19_01:		MOV	SI,DS:VwFirst
+		CALL	ViewPrevLine
+		JNC	V19_02
+		MOV	AX,DS:VwOffset.Lo
+		OR	AX,DS:VwOffset.Hi
+		JE	V10_20
+		MOV	AX,DS:VwSpace
+		SHR	AX,1
+		CMP	AX,DS:VwFirst
+		JBE	V19_02
+		CALL	ViewReadPrev
+		MOV	SI,DS:VwFirst
+		CALL	ViewPrevLine
+		MOV	DS:VwFirst,SI
+		JMP	V10_10
+V19_02:		MOV	DS:VwFirst,SI
+		CALL	ViewStatus
+		MOV	BX,DS:VwBase
+		PUSH	BX
+		ADD	BH,DS:VwSize.Y
+		DEC	BH
+		MOV	AH,7
+		CALL	ViewScroll
+		POP	BX
+		CALL	ViewClrLine
+		MOV	SI,DS:VwFirst
+		MOV	BP,SI
+		CALL	ViewNextLine
+		XCHG	BP,SI
+		MOV	AL,0
+		CALL	ViewPutLine
+		PUSH	BX
+		MOV	BX,DS:VwBase
+		MOV	DL,DS:VwSize.X
+		MOV	DH,1
+		CALL	Window
+		POP	BX
+		MOV	CL,DS:VwSize.Y
+		MOV	CH,0
+V19_03:		CALL	ViewNextLine
+		JC	V19_04
+		LOOP	V19_03
+		JMP	V10_20
+V19_04:		CALL	ViewChk100
+		JMP	V10_20
 
-V03_00:	MOV	BX,1			; Right
-	JMP	V04_01
+V20_00:		CALL	ViewReload		; Down
+		MOV	DS:VwFirst1,0FFFFh
+		CMP	DS:Vw100pc,0
+		JNZ	V10_20
+V20_01:		MOV	SI,DS:VwFirst
+		CALL	ViewNextLine
+		JC	V22_10
+		MOV	DS:VwFirst,SI
+		CALL	ViewStatus
+		MOV	BX,DS:VwBase
+		MOV	AH,6
+		CALL	ViewScroll
+		ADD	BH,DS:VwSize.Y
+		DEC	BH
+		CALL	ViewClrLine
+		MOV	AL,DS:VwSize.Y
+		CBW
+		DEC	AX
+		MOV	CX,AX
+		MOV	SI,DS:VwFirst
+		JCXZ	V20_03
+V20_02:		CALL	ViewNextLine
+		JC	V10_11
+		LOOP	V20_02
+V20_03:		MOV	BP,SI
+		CALL	ViewNextLine
+		XCHG	BP,SI
+		PUSHF
+		CALL	ViewPutLine
+		MOV	BX,DS:VwBase
+		ADD	BH,AL
+		MOV	DL,DS:VwSize.X
+		MOV	DH,1
+		CALL	Window
+		POPF
+		JC	V10_11
+		JMP	V10_20
 
-V04_00:	MOV	BX,40			; ^Right
-V04_01:	CMP	ES:ViTxHex,0
-	JNZ	V00_42
-	MOV	AX,ES:ViCol
-	MOV	CX,0FFFFh-80
-	CMP	AX,CX
-	JAE	V00_42
-	ADD	AX,BX
-	CMP	AX,CX
-	JB	V02_02
-	MOV	AX,CX
-	JMP	V02_02
+V21_00:		CALL	ViewReload		; PgUp
+		MOV	DS:VwFirst1,0FFFFh
+		MOV	BL,DS:VwSize.Y
+		SUB	BL,3
+		JBE	V19_01
+		MOV	BH,0
+		INC	BX
+		MOV	CX,BX
+		MOV	SI,DS:VwFirst
+		CALL	ViewPrevLines
+		JNC	V21_01
+		MOV	AX,DS:VwSpace
+		SHR	AX,1
+		CMP	AX,DS:VwFirst
+		JBE	V21_01
+		MOV	AX,DS:VwOffset.Lo
+		OR	AX,DS:VwOffset.Hi
+		JE	V21_01
+		CALL	ViewReadPrev
+		MOV	CX,BX
+		MOV	SI,DS:VwFirst
+		CALL	ViewPrevLines
+V21_01:		MOV	DS:VwFirst,SI
+		JMP	V10_10
 
-V05_00:	CALL	V20_00			; Up
-	MOV	AX,SI
-	OR	AX,ES:ViOffset.Lo
-	OR	AX,ES:ViOffset.Hi
-	JE	V00_42
-	CALL	PrevLin
-	JC	V05_01
-	OR	SI,SI
-	JNE	V05_02
-	MOV	AX,ES:ViSpace
-	SHR	AX,1
-	CMP	AX,ES:ViFirst
-	JBE	V05_02
-V05_01:	MOV	AX,ES:ViOffset.Lo
-	OR	AX,ES:ViOffset.Hi
-	JE	V05_02
-	CALL	V51_00
-	CALL	V20_00
-	CALL	PrevLin
-	MOV	ES:ViFirst,SI
-	MOV	ES:ViPoint,BX
-	CALL	V25_00
-	JMP	V00_22
-V05_02:	PUSH	DS
-	PUSH	ES
-	POP	DS
-	MOV	DS:ViFirst,SI
-	MOV	DS:ViPoint,BX
-	CALL	V25_00
-	MOV	BX,DS:ViBase
-	PUSH	BX
-	ADD	BH,DS:ViSize.Y
-	DEC	BH
-	MOV	DX,-2*80
-	MOV	AX,700h
-	CALL	T71_00
-	POP	BX
-	CALL	V31_00
-	POP	DS
-	CALL	V20_00
-	MOV	BP,SI
-	CALL	NextLin
-	XCHG	BP,SI
-	JNC	V05_03
-	MOV	BP,ES:ViLoaded
-V05_03:	MOV	AL,0
-	CALL	V32_00
-	PUSH	BX
-	MOV	BX,ES:EdBase
-	MOV	DL,ES:EdSize.X
-	MOV	DH,1
-	CALL	Window
-	POP	BX
-	MOV	CL,ES:ViSize.Y
-	MOV	CH,0
-V05_04:	CALL	NextLin
-	JC	V06_05
-	LOOP	V05_04
-V05_05:	JMP	V00_30
+V22_00:		CALL	ViewReload		; PgDn
+		MOV	DS:VwFirst1,0FFFFh
+		CMP	DS:Vw100pc,0
+		JNZ	V10_20
+		MOV	BL,DS:VwSize.Y
+		MOV	BH,0
+		MOV	CX,BX
+		SUB	CL,3
+		JBE	V20_01
+		INC	CX
+		MOV	SI,DS:VwFirst
+		MOV	DI,OFFSET TmpBuf+256-2
+V22_01:		CALL	ViewNextLine
+		JC	V22_10
+		INC	DI
+		INC	DI
+		MOV	ES:[DI],SI
+		LOOP	V22_01
+		LEA	CX,[BX-1]
+V22_02:		CALL	ViewNextLine
+		JC	V22_03
+		LOOP	V22_02
+		JMP	V22_05
+V22_03:		MOV	AX,DS:VwOffset.Lo
+		MOV	BX,DS:VwOffset.Hi
+		ADD	AX,DS:VwLoaded
+		ADC	BX,0
+		CMP	BX,DS:VwLen.Hi
+		JB	V22_05
+		JA	V22_04
+		CMP	AX,DS:VwLen.Lo
+		JB	V22_05
+V22_04:		ADD	CX,CX
+		SUB	DI,CX
+		CMP	DI,OFFSET TmpBuf+256
+		JB	V10_20
+V22_05:		MOV	AX,ES:[DI]
+		MOV	DS:VwFirst,AX
+		JMP	V10_10
+V22_10:		CALL	ViewReadNext
+		MOV	DS:VwFirst,0
+		JMP	V10_10
 
-V06_00:	CMP	ES:Vi100pc,0		; Down
-	JNZ	V05_05
-	CALL	V20_00
-	CALL	NextLin
-	JNC	V06_01
-	CALL	V50_00
-	XOR	SI,SI
-	MOV	BX,ES:ViSpace
-	DEC	BX
-	DEC	BX
-	STC
-V06_01:	MOV	ES:ViFirst,SI
-	MOV	ES:ViPoint,BX
-	JNC	V06_02
-	CALL	V25_00
-	JMP	V00_22
-V06_02:	CALL	V25_00
-	PUSH	DS
-	PUSH	ES
-	POP	DS
-	MOV	BX,DS:ViBase
-	PUSH	BX
-	MOV	DX,2*80
-	MOV	AX,600h
-	CALL	T71_00
-	POP	BX
-	ADD	BH,DS:ViSize.Y
-	DEC	BH
-	CALL	V31_00
-	MOV	AL,DS:ViSize.Y
-	CBW
-	DEC	AX
-	POP	DS
-	MOV	CX,AX
-	CALL	V20_00
-V06_03:	CALL	NextLin
-	JC	V06_05
-	LOOP	V06_03
-	MOV	BP,SI
-	CALL	NextLin
-	XCHG	BP,SI
-	JNC	V06_04
-	MOV	BP,ES:ViLoaded
-V06_04:	PUSHF
-	CALL	V32_00
-	MOV	BX,ES:ViBase
-	ADD	BH,AL
-	MOV	DL,ES:ViSize.X
-	MOV	DH,1
-	CALL	Window
-	POPF
-	JNC	V06_06
-V06_05:	CALL	V40_00
-	JMP	V00_21
-V06_06:	JMP	V00_30
+V23_00:		CALL	ViewReload		; Home
+		MOV	DS:VwFirst1,0FFFFh
+		XOR	BX,BX
+		XOR	CX,CX
+		XOR	DX,DX
+		XCHG	BX,DS:VwOffset.Lo
+		XCHG	CX,DS:VwOffset.Hi
+		XCHG	DX,DS:VwFirst
+		MOV	AX,DS:VwColText
+		CMP	DS:VwTextHex,0
+		JZ	V23_01
+		MOV	AX,DS:VwColHex
+V23_01:		MOV	DS:VwColText,0
+		MOV	DS:VwColHex,0
+		MOV	SI,BX
+		OR	SI,CX
+		JNZ	V23_02
+		OR	AX,DX
+		JE	V10_20
+		JMP	V10_10
+V23_02:		MOV	AX,DS:VwSpace
+		OR	CX,CX
+		JNE	V23_03
+		CMP	BX,AX
+		JAE	V23_03
+		MOV	AX,BX
+V23_03:		MOV	DS:VwOffset.Lo,AX
+		CALL	ViewReadPrev1
+		MOV	DS:VwFirst,0
+		JMP	V10_10
 
-V07_00:	CALL	V20_00			; PgUp
-	MOV	AX,SI
-	OR	AX,ES:ViOffset.Lo
-	OR	AX,ES:ViOffset.Hi
-	JE	V06_06
-	MOV	CL,ES:ViSize.Y
-	MOV	CH,0
-	DEC	CX
-	DEC	CX
-V07_01:	CALL	PrevLin
-	JC	V07_02
-	LOOP	V07_01
-	OR	SI,SI
-	JNE	V07_04
-V07_02:	MOV	AX,ES:ViSpace
-	SHR	AX,1
-	CMP	AX,ES:ViFirst
-	JBE	V07_04
-	MOV	AX,ES:ViOffset.Lo
-	OR	AX,ES:ViOffset.Hi
-	JE	V07_04
-	CALL	V51_00
-	CALL	V20_00
-	MOV	CL,ES:Lines
-	SUB	CL,4
-	MOV	CH,0
-V07_03:	CALL	PrevLin
-	JC	V07_04
-	LOOP	V07_03
-V07_04:	MOV	ES:ViFirst,SI
-	MOV	ES:ViPoint,BX
-	CALL	V25_00
-	JMP	V00_22
+V24_00:		CALL	ViewReload		; End
+		MOV	DS:VwFirst1,0FFFFh
+		CMP	DS:Vw100pc,0
+		JNZ	V10_20
+		MOV	SI,DS:VwLen.Lo
+		MOV	DI,DS:VwLen.Hi
+		MOV	BX,SI
+		MOV	CX,DI
+		SUB	BX,DS:VwOffset.Lo
+		SBB	CX,DS:VwOffset.Hi
+		XOR	AX,AX
+		MOV	DX,DS:VwSpace
+		SUB	BX,DX
+		SBB	CX,AX
+		JB	V24_02
+		JA	V24_01
+		MOV	AX,BX
+		CMP	AX,DX
+		JB	V24_02
+V24_01:		XOR	AX,AX
+		SUB	SI,DX
+		SBB	DI,AX
+		MOV	DS:VwOffset.Lo,SI
+		MOV	DS:VwOffset.Hi,DI
+		MOV	DS:VwLoaded,AX
+V24_02:		CALL	ViewReadNext1
+		MOV	SI,DS:VwLoaded
+		CMP	DS:VwTextHex,0
+		JNZ	V24_03
+		INC	SI
+V24_03:		MOV	CL,DS:VwSize.Y
+		MOV	CH,0
+		CALL	ViewPrevLines
+		MOV	DS:VwFirst,SI
+		JMP	V10_10
 
-V08_00:	CMP	ES:Vi100pc,0		; PgDn
-	JNZ	V06_06
-	CALL	V20_00
-	MOV	DI,OFFSET TmpBuf-2
-	MOV	CL,ES:ViSize.Y
-	MOV	CH,0
-	DEC	CX
-	DEC	CX
-V08_01:	CALL	NextLin
-	JC	V08_06
-	INC	DI
-	INC	DI
-	MOV	ES:[DI],SI
-	LOOP	V08_01
-	MOV	CL,ES:ViSize.Y
-	DEC	CX
-V08_02:	CALL	NextLin
-	JC	V08_03
-	LOOP	V08_02
-	JMP	V08_05
-V08_03:	MOV	AX,ES:ViOffset.Lo
-	MOV	BX,ES:ViOffset.Hi
-	ADD	AX,ES:ViLoaded
-	ADC	BX,0
-	CMP	BX,ES:ViLen.Hi
-	JB	V08_05
-	JA	V08_04
-	CMP	AX,ES:ViLen.Lo
-	JB	V08_05
-V08_04:	ADD	CX,CX
-	SUB	DI,CX
-	JC	V09_01
-	CMP	DI,OFFSET TmpBuf
-	JB	V09_01
-V08_05:	MOV	SI,ES:[DI]
-	MOV	ES:ViFirst,SI
-	JMP	V00_20
-V08_06:	CALL	V50_00
-	MOV	ES:ViFirst,0
-	MOV	BX,ES:ViSpace
-	DEC	BX
-	DEC	BX
-	MOV	ES:ViPoint,BX
-	JMP	V00_20
+VwGotoOffs	EQU	DWORD PTR TmpBuf[0]
+VwGotoFlag	EQU	 BYTE PTR TmpBuf[4]
+VwGotoBefore	EQU	2048
 
-V09_00:	MOV	AX,ES:ViOffset.Lo	; Home
-	OR	AX,ES:ViOffset.Hi
-	JNZ	V09_02
-	MOV	AX,ES:ViFirst
-	OR	AX,ES:ViCol
-	JE	V09_01
-	MOV	ES:ViFirst,0
-	MOV	ES:ViCol,0
-	JMP	V00_20
-V09_01:	JMP	V00_30
-V09_02:	MOV	ES:ViOffset.Lo,0
-	MOV	ES:ViOffset.Hi,0
-	MOV	ES:ViFirst,0
-	MOV	ES:ViCol,0
-	MOV	CX,ES:ViSpace
-	CMP	ES:ViLen.Hi,0
-	JNE	V09_03
-	MOV	AX,ES:ViLen.Lo
-	CMP	CX,AX
-	JBE	V09_03
-	MOV	CX,AX
-V09_03:	MOV	ES:ViLoaded,CX
-	MOV	BX,ES:ViHandle
-	PUSH	CX
-	XOR	DX,DX
-	XOR	CX,CX
-	MOV	AX,4200h
-	CALL	Intr21
-	POP	CX
-	XOR	DX,DX
-	CALL	V55_00
-	JMP	V00_15
+V25_00:		CMP	DS:VwTextHex,0		; F5 - Goto
+		JZ	V10_20
+		CALL	ViewReload
+		PUSH	DS
+		PUSH	ES
+		POP	DS
+		MOV	DX,OFFSET ViewGoto_T
+		MOV	BP,OFFSET GotoOffset_B
+		CALL	Dialog
+		POP	DS
+		JNE	V10_20
+		CMP	ES:VwGotoFlag,0
+		JE	V10_20
+		MOV	AX,ES:VwGotoOffs.Lo
+		MOV	BX,ES:VwGotoOffs.Hi
+		MOV	CX,DS:VwLen.Lo
+		MOV	DX,DS:VwLen.Hi
+		CMP	BX,DX
+		JB	V25_02
+		JA	V25_01
+		CMP	AX,CX
+		JB	V25_02
+V25_01:		MOV	AX,CX
+		MOV	BX,DX
+		OR	CX,DX
+		JE	V25_02
+		SUB	AX,1
+		SBB	BX,0
+V25_02:		CALL	V25_10
+		JMP	V10_10
 
-V10_00:	CMP	ES:Vi100pc,0		; End
-	JNZ	V09_01
-	MOV	AX,ES:ViLen.Lo
-	MOV	BX,ES:ViLen.Hi
-	SUB	AX,ES:ViOffset.Lo
-	SBB	BX,ES:ViOffset.Hi
-	OR	BX,BX
-	JNE	V10_01
-	CMP	AX,ES:ViLoaded
-	JBE	V10_03
-V10_01:	MOV	AX,ES:ViLen.Lo
-	MOV	BX,ES:ViLen.Hi
-	MOV	DX,AX
-	AND	DX,0Fh
-	MOV	CX,ES:ViSpace
-	SHR	CX,1
-	SUB	CX,10h
-	ADD	CX,DX
-	SUB	AX,CX
-	SBB	BX,0
-	MOV	ES:ViOffset.Lo,AX
-	MOV	ES:ViOffset.Hi,BX
-	MOV	ES:ViLoaded,CX
-	MOV	ES:ViFirst,0
-	MOV	BX,ES:ViHandle
-	MOV	SI,ES:ViOffset.Lo
-	MOV	DI,ES:ViOffset.Hi
-	MOV	DX,SI
-	MOV	CX,DI
-	MOV	AX,4200h
-	CALL	Intr21
-	CMP	AX,SI
-	JNE	V10_02
-	CMP	DX,DI
-	JNE	V10_02
-	XOR	DX,DX
-	MOV	CX,ES:ViLoaded
-	CALL	V55_00
-V10_02:	XOR	SI,SI
-	MOV	DI,ES:ViSpace
-	CALL	V60_00
-V10_03:	MOV	BX,ES:ViEndTab
-	MOV	SI,DS:[BX]
-	MOV	CL,ES:ViSize.Y
-	MOV	CH,0
-	DEC	CX
-	CMP	ES:ViTxHex,0
-	JE	V10_04
-	MOV	SI,ES:ViLoaded
-	DEC	SI
-V10_04:	CALL	PrevLin
-	JC	V10_05
-	LOOP	V10_04
-V10_05:	MOV	ES:ViFirst,SI
-	MOV	ES:ViPoint,BX
-	JMP	V00_20
+V25_10		PROC	NEAR			; Go to BX AX
+		MOV	CX,AX
+		MOV	DX,BX
+		SUB	AX,DS:VwOffset.Lo
+		SBB	BX,DS:VwOffset.Hi
+		JB	V25_11
+		JA	V25_15
+		CMP	AX,DS:VwLoaded
+		JAE	V25_15
+		MOV	SI,AX
+		CALL	ViewBegLine
+		JNC	V25_22
+		CMP	SI,DS:VwFirst
+		JE	V25_22
+		CMP	AX,VwGotoBefore
+		JAE	V25_22
+V25_11:		PUSH	CX
+		SUB	CX,VwGotoBefore
+		SBB	DX,0
+		JAE	V25_12
+		XOR	CX,CX
+		XOR	DX,DX
+V25_12:		MOV	AX,DS:VwSpace
+		MOV	SI,DS:VwOffset.Lo
+		MOV	DI,DS:VwOffset.Hi
+		SUB	SI,CX
+		SBB	DI,DX
+		JNE	V25_13
+		CMP	SI,AX
+		JAE	V25_13
+		MOV	AX,SI
+V25_13:		ADD	CX,AX
+		ADC	DX,0
+		MOV	DS:VwOffset.Lo,CX
+		MOV	DS:VwOffset.Hi,DX
+		CALL	ViewReadPrev1
+		JMP	V25_21
+V25_15:		PUSH	CX
+		XOR	AX,AX
+		MOV	BX,DS:VwSpace
+		MOV	SI,DS:VwLen.Lo
+		MOV	DI,DS:VwLen.Hi
+		SUB	SI,BX
+		SBB	DI,AX
+		JB	V25_20
+		SUB	CX,VwGotoBefore
+		SBB	DX,AX
+		JAE	V25_16
+		XOR	CX,CX
+		XOR	DX,DX
+V25_16:		CMP	DX,DI
+		JB	V25_18
+		JA	V25_17
+		CMP	CX,SI
+		JBE	V25_18
+V25_17:		MOV	CX,SI
+		MOV	DX,DI
+V25_18:		MOV	SI,CX
+		MOV	DI,DX
+		SUB	SI,DS:VwOffset.Lo
+		SBB	DI,DS:VwOffset.Hi
+		JB	V25_20
+		JA	V25_19
+		MOV	AX,SI
+		CMP	AX,BX
+		JBE	V25_20
+V25_19:		XOR	AX,AX
+		MOV	DS:VwLoaded,AX
+		MOV	DS:VwOffset.Lo,CX
+		MOV	DS:VwOffset.Hi,DX
+V25_20:		CALL	ViewReadNext1
+V25_21:		POP	AX
+		SUB	AX,DS:VwOffset.Lo
+		MOV	SI,AX
+		CALL	ViewBegLine
+V25_22:		MOV	DS:VwFirst1,AX
+		MOV	DS:VwFirst,SI
+		RET
+V25_10		ENDP
 
-V11_00:	MOV	BX,OFFSET ViTxHex	; F4 - ASCII / Hex
-	CALL	InvVar
-	JMP	V00_20
+		.CODE	Subs
+V25_30		PROC	NEAR			; Test offset
+		CMP	AH,0FCh
+		JAE	@@Exit
+		CMP	AL,0Dh
+		JE	@@ChkNumb
+		CMP	AL,0Ah
+		JNE	@@Exit
+  @@ChkNumb:	PUSH	SS
+		POP	DS
+		LEA	SI,[DI-9]
+		CALL	FndLet
+		MOV	ES:VwGotoFlag,AL
+		CMP	AL,0
+		JE	@@Enter
+		XOR	BX,BX
+		XOR	DX,DX
+		MOV	CL,4
+  @@Char:	LODSB
+		CMP	AL,0
+		JE	@@Offset
+		CMP	AL,' '
+		JE	@@Space
+		CALL	UpCase
+		SUB	AL,'0'
+		JB	@@Error
+		CMP	AL,9
+		JBE	@@AddNum
+		SUB	AL,7
+		JB	@@Error
+		CMP	AL,0Ah
+		JB	@@Error
+		CMP	AL,0Fh
+		JA	@@Error
+  @@AddNum:	MOV	AH,BH
+		SHL	DX,CL
+		SHL	BX,CL
+		SHR	AH,CL
+		OR	DL,AH
+		OR	BL,AL
+		JMP	@@Char
+  @@Space:	CALL	FndLet
+		CMP	AL,0
+		JNE	@@Error
+  @@Offset:	MOV	ES:VwGotoOffs.Lo,BX
+		MOV	ES:VwGotoOffs.Hi,DX
+  @@Enter:	MOV	AX,1C0Dh
+		JMP	@@Exit
+  @@Error:	MOV	DX,OFFSET ViewGoto_T
+		MOV	BP,OFFSET GotoOffsErr_B
+		CALL	Dialog
+		XOR	AX,AX
+  @@Exit:	RET
+V25_30		ENDP
 
-V12_00:	CMP	ES:ViTxHex,0		; F2 - Wrap / Unwrap
-	JNZ	V12_01
-	MOV	BX,OFFSET ViWrap
-	CALL	InvVar
-	JMP	V00_20
-V12_01:	JMP	V00_30
+		.CODE
+V26_00:		MOV	ES:Quote,1		; ^Q - quote
+		MOV	AL,'"'
+		CALL	V26_10
+		JMP	V10_20
 
-V13_00:	MOV	BX,ES:ViHandle		; Esc
-	MOV	AH,3Eh
-	CALL	Intr21
-	MOV	CL,0
-V13_01:	CALL	Quit
-	MOV	AX,ES:ViKeyBar
-	MOV	ES:Clock,AL
-	MOV	ES:KeyBar,AH
-	MOV	DS,ES:WCB1seg
-	CMP	DS:Visible,0
-	JZ	V13_02
-	CALL	Panel
-	CALL	PutPath
-	CALL	PutFls
-V13_02:	OR	DS:ChgFlg,CL
-	MOV	DS,ES:WCB2seg
-	CMP	DS:Visible,0
-	JZ	V13_03
-	CALL	Panel
-	CALL	PutPath
-	CALL	PutFls
-V13_03:	OR	DS:ChgFlg,CL
-	CALL	PutPrm
-	MOV	AL,0
-	CALL	PutMnu
-	MOV	AL,0FFh
-	CALL	PutKey
-	XOR	BX,BX
-	MOV	DH,ES:Lines
-	MOV	DL,80
-	CALL	Window
-	MOV	ES:WinMous,0
-	JMP	Init50
+V26_10		PROC	NEAR
+		USES	BX,DX,ES
+		CMP	DS:VwStatus,OFFSET ViewStat0
+		JNE	@@Exit
+		MOV	BH,0
+		MOV	BL,ES:Columns
+		SUB	BL,40
+		CALL	BasAdr
+		CMP	AL,ES:[DI]
+		STOSB
+		JE	@@Exit
+		MOV	DX,101h
+		CALL	Window
+  @@Exit:	RET
+V26_10		ENDP
 
-V14_00:	PUSH	DS			; F7 - search
-	PUSH	ES
-	POP	DS
-	MOV	DX,OFFSET ViFl_S
-	MOV	BP,OFFSET Srch_B
-	CALL	Dialog
-	POP	DS
-	JE	V15_00
-V14_01:	JMP	V00_30
+VwSrchSymb	EQU	BYTE PTR TmpBuf[0]
 
-V15_00:	CMP	ES:SrchStr,0		; Continue search
-	JE	V14_01
-	MOV	DX,OFFSET ViFl_S
-	CALL	V80_00
-	PUSH	SI
-	PUSH	DX
-	PUSH	BX
-	MOV	SI,ES:ViFirst
-	CMP	ES:ViSearch.Hi,0FFFFh
-	JE	V15_01
-	MOV	BX,ES:ViPoint
-	CALL	NextLin
-	JNC	V15_01
-	MOV	SI,ES:ViLoaded
-V15_01:	MOV	AX,ES:ViOffset.Lo
-	MOV	BX,ES:ViOffset.Hi
-	ADD	AX,SI
-	ADC	BX,0
-	MOV	ES:ViSearch.Lo,AX
-	MOV	ES:ViSearch.Hi,BX
-	MOV	CX,ES:ViLoaded
-	SUB	CX,SI
-	JB	V15_04
-	MOV	DX,SI
-	CALL	V82_00
-	JNC	V15_02
-	JMP	V15_06
-V15_02:	MOV	DI,SI
-	SUB	DI,DX
-	MOV	AH,0
-	JMP	V15_10
-V15_03:	JMP	V15_22
-V15_04:	CALL	TstBrk
-	MOV	AL,2
-	JC	V15_03
-	MOV	AX,ES:ViSearch.Lo
-	MOV	BX,ES:ViSearch.Hi
-	MOV	CX,ES:ViLen.Lo
-	MOV	DX,ES:ViLen.Hi
-	SUB	CX,AX
-	SBB	DX,BX
-	JB	V15_07
-	PUSH	DX
-	OR	DX,CX
-	POP	DX
-	JE	V15_07
-	OR	DX,DX
-	MOV	DX,LenMenu
-	JNE	V15_05
-	CMP	DX,CX
-	JBE	V15_05
-	MOV	DX,CX
-V15_05:	PUSH	DX
-	MOV	BX,ES:ViHandle
-	MOV	DX,ES:ViSearch.Lo
-	MOV	CX,ES:ViSearch.Hi
-	MOV	AX,4200h
-	CALL	Intr21
-	POP	CX
-	CMP	AX,ES:ViSearch.Lo
-	JNE	V15_07
-	CMP	DX,ES:ViSearch.Hi
-	JNE	V15_07
-	PUSH	DS
-	PUSH	ES
-	POP	DS
-	MOV	DX,OFFSET MenuBuf
-	MOV	AH,3Fh
-	CALL	Intr21
-	POP	DS
-	MOV	CX,AX
-	MOV	AL,2
-	JC	V15_03
-	MOV	SI,DX
-	PUSH	DS
-	PUSH	ES
-	POP	DS
-	CALL	V82_00
-	POP	DS
-	LEA	DI,[SI-MenuBuf]
-	MOV	AH,1
-	JNC	V15_10
-V15_06:	SUB	CX,WORD PTR ES:HelpBuf[90]
-	JB	V15_07
-	INC	CX
-	ADD	ES:ViSearch.Lo,CX
-	ADC	ES:ViSearch.Hi,0
-	JMP	V15_04
-V15_07:	PUSH	DS
-	PUSH	ES
-	POP	DS
-	MOV	DX,OFFSET ViFl_S
-	MOV	BP,OFFSET SrEr_B
-	CALL	Dialog
-	POP	DS
-	MOV	AL,3
-	JMP	V15_22
-V15_10:	MOV	ES:ViSrPan,AL
-	MOV	BX,WORD PTR ES:HelpBuf[90]
-	CMP	AL,0
-	JNZ	V15_11
-	MOV	BX,ES:HexLen
-V15_11:	MOV	ES:ViSrLen,BL
-	SUB	DI,BX
-	ADD	ES:ViSearch.Lo,DI
-	ADC	ES:ViSearch.Hi,0
-	OR	AH,AH
-	JZ	V15_15
-	MOV	AX,ES:ViSearch.Lo
-	MOV	BX,ES:ViSearch.Hi
-	SUB	AX,2000
-	SBB	BX,0
-	JAE	V15_12
-	XOR	AX,AX
-	XOR	BX,BX
-V15_12:	AND	AX,0FFF0h
-	MOV	ES:ViOffset.Lo,AX
-	MOV	ES:ViOffset.Hi,BX
-	MOV	CX,ES:ViLen.Lo
-	MOV	DX,ES:ViLen.Hi
-	SUB	CX,AX
-	SBB	DX,BX
-	MOV	AX,ES:ViSpace
-	OR	DX,DX
-	JNE	V15_13
-	CMP	AX,CX
-	JBE	V15_13
-	MOV	AX,CX
-V15_13:	MOV	ES:ViLoaded,AX
-	MOV	BX,ES:ViHandle
-	MOV	SI,ES:ViOffset.Lo
-	MOV	DI,ES:ViOffset.Hi
-	MOV	DX,SI
-	MOV	CX,DI
-	MOV	AX,4200h
-	CALL	Intr21
-	CMP	AX,SI
-	JNE	V15_14
-	CMP	DX,DI
-	JNE	V15_14
-	XOR	DX,DX
-	MOV	CX,ES:ViLoaded
-	CALL	V55_00
-V15_14:	XOR	SI,SI
-	MOV	DI,ES:ViSpace
-	CALL	V60_00
-V15_15:	MOV	CX,ES:ViSearch.Lo
-	SUB	CX,ES:ViOffset.Lo
-	MOV	ES:ViFirst,CX
-	CMP	ES:ViTxHex,0
-	JNZ	V15_21
-	CALL	V20_00
-	SUB	CX,SI
-	JB	V15_21
-	XOR	BX,BX
-	JCXZ	V15_18
-V15_16:	LODSB
-	CMP	AL,9
-	JNE	V15_17
-	OR	BL,7
-V15_17:	INC	BX
-	LOOP	V15_16
-V15_18:	MOV	AX,ES:ViCol
-	CMP	BX,AX
-	JA	V15_19
-	OR	BX,BX
-	JE	V15_20
-	DEC	BX
-	JMP	V15_20
-V15_19:	ADD	BL,ES:ViSrLen
-	ADC	BH,0
-	ADD	AL,ES:ViSize.X
-	ADC	AH,0
-	SUB	BX,AX
-	JB	V15_21
-	ADD	BX,AX
-	SUB	BL,ES:ViSize.X
-	SBB	BH,0
-	INC	BX
-V15_20:	MOV	ES:ViCol,BX
-V15_21:	MOV	AL,0
-V15_22:	POP	BX
-	POP	DX
-	POP	SI
-	CALL	ResWin
-	CALL	Window
-	CMP	AL,0
-	JZ	V15_24
-	MOV	ES:ViSearch.Lo,0FFF0h
-	MOV	ES:ViSearch.Hi,0FFFFh
-	JMP	V00_30
-V15_24:	JMP	V00_20
+V27_00:		MOV	AL,0			; F7 - search
+V27_10:		MOV	ES:VwSrchSymb,AL
+		CALL	ViewReload
+		PUSH	DS
+		PUSH	ES
+		POP	DS
+		MOV	DX,OFFSET ViewSearch_T
+		MOV	BP,OFFSET Search_B
+		CALL	Dialog
+		POP	DS
+		JE	V28_01
+		JMP	V10_20
 
-NextLin	PROC	NEAR			; Find next line
-	PUSH	DX
-	PUSH	AX
-	MOV	DX,SI
-	CMP	ES:ViTxHex,0
-	JZ	NxLin1
-	AND	SI,0FFF0h
-	ADD	SI,10h
-	CMP	ES:ViLoaded,SI
-	JBE	NxLin4
-	JMP	NxLin6
-NxLin1:	INC	BX
-	INC	BX
-	CMP	SI,DS:[BX-2]
-	JAE	NxLin2
-	MOV	BX,ES:ViSpace
-NxLin2:	CMP	BX,ES:ViEndTab
-	JBE	NxLin4
-	DEC	BX
-	DEC	BX
-	CMP	SI,DS:[BX]
-	JAE	NxLin2
-	MOV	SI,DS:[BX]
-	CMP	ES:ViWrap,0
-	JNZ	NxLin5
-NxLin3:	MOV	SI,DS:[BX]
-	CALL	IsCrLf0
-	JE	NxLin5
-	DEC	BX
-	DEC	BX
-	CMP	BX,ES:ViEndTab
-	JAE	NxLin3
-NxLin4:	MOV	SI,DX
-	MOV	BX,ES:ViSpace
-	DEC	BX
-	DEC	BX
-	STC
-	JMP	NxLin6
-NxLin5:	CMP	ES:ViLoaded,SI
-	JB	NxLin4
-NxLin6:	POP	AX
-	POP	DX
-	RET
-NextLin	ENDP
+		.CODE	Subs
+V27_20		PROC	NEAR
+		CMP	AX,0FFFFh
+		JNE	@@Exit
+		MOV	AL,ES:VwSrchSymb
+		CMP	AL,0
+		JE	@@Exit
+		LEA	SI,[DI-513]
+		MOV	AH,0
+		MOV	SS:[SI],AX
+		MOV	AL,1
+		MOV	SS:[SI-1],AL
+		MOV	SS:[SI-5],AX
+  @@Exit:	RET
+V27_20		ENDP
 
-PrevLin	PROC	NEAR			; Find previous line
-	PUSH	DX
-	PUSH	AX
-	MOV	DX,SI
-	CMP	ES:ViTxHex,0
-	JZ	PrLin1
-	AND	SI,0FFF0h
-	JE	PrLin7
-	SUB	SI,10h
-	JMP	PrLin8
-PrLin1:	INC	BX
-	INC	BX
-	CMP	SI,DS:[BX-2]
-	JAE	PrLin2
-	MOV	BX,ES:ViSpace
-PrLin2:	CMP	BX,ES:ViEndTab
-	JBE	PrLin7
-	DEC	BX
-	DEC	BX
-	CMP	SI,DS:[BX]
-	JE	PrLin3
-	JA	PrLin2
-	INC	BX
-	INC	BX
-PrLin3:	CMP	WORD PTR DS:[BX],0
-	JE	PrLin7
-	INC	BX
-	INC	BX
-	MOV	SI,DS:[BX]
-	CMP	ES:ViWrap,0
-	JNZ	PrLin8
-	DEC	BX
-	DEC	BX
-PrLin4:	MOV	SI,DS:[BX]
-	OR	SI,SI
-	JE	PrLin8
-	CALL	IsCrLf0
-	JE	PrLin5
-	INC	BX
-	INC	BX
-	JMP	PrLin4
-PrLin5:	INC	BX
-	INC	BX
-PrLin6:	MOV	SI,DS:[BX]
-	OR	SI,SI
-	JE	PrLin8
-	CALL	IsCrLf0
-	JE	PrLin8
-	INC	BX
-	INC	BX
-	JMP	PrLin6
-PrLin7:	MOV	SI,DX
-	MOV	BX,ES:ViSpace
-	DEC	BX
-	DEC	BX
-	STC
-PrLin8:	POP	AX
-	POP	DX
-	RET
-PrevLin	ENDP
+		.CODE
+V28_00:		CALL	ViewReload		; Search next
+V28_01:		CMP	ES:SrchStr,0
+		JE	V10_20
+		PUSH	DS:VwSearch.Hi
+		PUSH	DS:VwSearch.Lo
+		CALL	V28_20
+		JC	V28_02
+		MOV	AX,CX
+V28_02:		ADD	SI,AX
+		ADC	DI,0
+		MOV	DS:VwSearch.Lo,SI
+		MOV	DS:VwSearch.Hi,DI
+		MOV	SI,AX			; Search in buffer
+V28_03:		MOV	CX,DS:VwLoaded
+		SUB	CX,SI
+		JB	V28_06
+		MOV	DI,SI
+		ADD	SI,OFFSET VwBuffer
+		CALL	SearchNext
+		JNC	V28_10
+		CALL	ViewReadMore
+		JNC	V28_04
+		ADD	DS:VwSearch.Lo,SI
+		ADC	DS:VwSearch.Hi,0
+		ADD	SI,DI
+		JMP	V28_03
+V28_04:		CALL	ViewChkEnd
+		JNC	V28_07
+V28_05:		ADD	DS:VwSearch.Lo,SI	; Search on disk
+		ADC	DS:VwSearch.Hi,0
+V28_06:		MOV	CX,DS:VwLen.Lo
+		MOV	DX,DS:VwLen.Hi
+		SUB	CX,DS:VwSearch.Lo
+		SBB	DX,DS:VwSearch.Hi
+		XOR	BX,BX
+		CALL	V28_30
+		JC	V28_08
+		PUSH	DS
+		MOV	DS,AX
+		CALL	SearchNext
+		POP	DS
+		JNC	V28_10
+		OR	SI,SI
+		JNE	V28_05
+V28_07:		PUSH	DS
+		PUSH	ES
+		POP	DS
+		MOV	DX,OFFSET ViewSearching_T
+		MOV	BP,OFFSET SearchError_B
+		CALL	Dialog
+		POP	DS
+V28_08:		POP	DS:VwSearch.Lo
+		POP	DS:VwSearch.Hi
+		CALL	ResWin
+		CALL	Window
+		JMP	V10_20
+V28_10:		SBB	BX,BX			; Set line
+		ADD	SI,DS:VwSearch.Lo
+		ADC	BX,DS:VwSearch.Hi
+		CALL	V28_50
+		POP	AX
+		POP	AX
+		CALL	ResWin
+		CALL	Window
+		JMP	V10_10
 
-V20_00	PROC	NEAR			; Find first line of screen
-	PUSH	AX
-	MOV	SI,ES:ViFirst
-	CMP	ES:ViTxHex,0
-	JNZ	V20_04
-	MOV	BX,ES:ViPoint
-	INC	BX
-	INC	BX
-	CMP	SI,DS:[BX-2]
-	JAE	V20_01
-	MOV	BX,ES:ViSpace
-V20_01:	CMP	BX,ES:ViEndTab
-	JBE	V20_02
-	DEC	BX
-	DEC	BX
-	CMP	SI,DS:[BX]
-	JAE	V20_01
-	INC	BX
-	INC	BX
-V20_02:	MOV	SI,DS:[BX]
-	CMP	ES:ViWrap,0
-	JNZ	V20_05
-V20_03:	MOV	SI,DS:[BX]
-	OR	SI,SI
-	JE	V20_05
-	CALL	IsCrLf0
-	JE	V20_05
-	INC	BX
-	INC	BX
-	JMP	V20_03
-V20_04:	AND	SI,0FFF0h
-	MOV	BX,ES:ViSpace
-	DEC	BX
-	DEC	BX
-V20_05:	MOV	ES:ViPoint,BX
-	POP	AX
-	RET
-V20_00	ENDP
+V28_20		PROC	NEAR
+		MOV	AL,DS:VwTextHex
+		MOV	DX,OFFSET ViewSearching_T
+		CALL	StartSearch
+		MOV	CX,DS:VwFirst
+		CMP	DS:VwSrLen,0
+		JE	V28_22
+		CMP	DS:VwTextHex,0
+		JNZ	V28_21
+		CMP	DS:VwSrTextHex,0
+		JNZ	V28_22
+V28_21:		MOV	AX,DS:VwSearch.Lo
+		MOV	BX,DS:VwSearch.Hi
+		MOV	DX,DS:VwSrLen
+		ADD	AX,DX
+		ADC	BX,0
+		SUB	AX,DS:VwOffset.Lo
+		SBB	BX,DS:VwOffset.Hi
+		JNE	V28_22
+		CMP	AX,CX
+		JBE	V28_22
+		MOV	BX,AX
+		SUB	BX,DX
+		JB	V28_23
+		MOV	SI,CX
+		CALL	ViewNextLine
+		CMP	BX,SI
+		JMP	V28_23
+V28_22:		CLC
+V28_23:		MOV	SI,DS:VwOffset.Lo
+		MOV	DI,DS:VwOffset.Hi
+		RET
+V28_20		ENDP
 
-V25_00	PROC	NEAR			; Output status line
-	PUSH	DS
-	PUSH	SI
-	PUSH	DI
-	PUSH	DX
-	PUSH	CX
-	PUSH	BX
-	PUSH	AX
-	PUSH	ES
-	POP	DS
-	MOV	DS:Vi100pc,0
-	CMP	DS:ViStatus,0
-	JZ	V25_05
-	MOV	DI,OFFSET TmpBuf	; Col nnn
-	PUSH	DI
-	XOR	CX,CX
-	CMP	DS:ViTxHex,CL
-	JNZ	V25_01
-	MOV	CX,DS:ViCol
-V25_01:	XOR	BX,BX
-	MOV	AL,1
-	CALL	Number
-	POP	SI
-	MOV	DI,OFFSET ScrBuf[2*44]
-	PUSH	DI
-	MOV	AX,DS:[DI]
-	MOV	AL,' '
-	MOV	CX,7
-	REP	STOSW
-	POP	DI
-	CALL	MovDz0
-	XOR	DX,DX			; %
-	XOR	SI,SI
-	XOR	DI,DI
-	MOV	AX,DS:ViOffset.Lo
-	MOV	BX,DS:ViOffset.Hi
-	ADD	AX,DS:ViFirst
-	ADC	BX,SI
-	MOV	CX,100
-V25_02:	ADD	DX,AX
-	ADC	SI,BX
-	ADC	DI,0
-	LOOP	V25_02
-	MOV	AX,DS:ViLen.Lo
-	MOV	BX,DS:ViLen.Hi
-	MOV	CX,AX
-	OR	CX,BX
-	JE	V25_04
-	MOV	CX,0FFFFh
-V25_03:	INC	CX
-	SUB	DX,AX
-	SBB	SI,BX
-	SBB	DI,0
-	JNB	V25_03
-V25_04:	XOR	BX,BX
-	MOV	DI,OFFSET TmpBuf[0]
-	MOV	AL,3
-	CALL	Number
-	MOV	SI,OFFSET TmpBuf[10]
-	MOV	BX,75
-	CALL	MovDz
-	XOR	BX,BX
-	MOV	DX,150h
-	CALL	Window
-V25_05:	POP	AX
-	POP	BX
-	POP	CX
-	POP	DX
-	POP	DI
-	POP	SI
-	POP	DS
-	RET
-V25_00	ENDP
+V28_30		PROC	NEAR
+		USES	DS
+		CALL	TstBrk
+		JC	V28_33
+		MOV	AL,ES:Lines
+		MUL	ES:Columns
+		MOV	BP,AX
+		ADD	BP,BP
+		ADD	AX,BP
+		OR	DX,DX
+		JNE	V28_31
+		CMP	AX,CX
+		JBE	V28_31
+		MOV	AX,CX
+V28_31:		MOV	SI,DS:VwSearch.Lo
+		MOV	DI,DS:VwSearch.Hi
+		AND	BX,AX
+		SUB	SI,BX
+		SBB	DI,0
+		MOV	CX,AX
+		MOV	DX,BP
+		MOV	BX,DS:VwHandle
+		MOV	DS,ES:UserScreen
+		CALL	ViewFileRead
+		JNC	V28_32
+		XOR	AX,53h
+		CMP	AX,1
+V28_32:		MOV	SI,BP
+		MOV	AX,DS
+V28_33:		RET
+V28_30		ENDP
 
-V30_00	PROC	NEAR			; Output screen
-	PUSH	BP
-	PUSH	DI
-	PUSH	DX
-	PUSH	CX
-	PUSH	BX
-	PUSH	AX
-	MOV	BX,ES:ViBase
-	CALL	BasAdr
-	MOV	CL,ES:ViSize.Y		; Clear view window
-	MOV	CH,0
-	PUSH	CX
-	MOV	AL,0
-V30_01:	PUSH	CX
-	CALL	T70_00
-	POP	CX
-	INC	AX
-	LOOP	V30_01
-	POP	CX
-	MOV	AL,0
-	CALL	V20_00
-	MOV	BP,SI
-V30_02:	MOV	SI,BP
-	CALL	NextLin
-	XCHG	BP,SI
-	JC	V30_03
-	CALL	V32_00
-	INC	AX
-	LOOP	V30_02
-	JMP	V30_05
-V30_03:	MOV	BP,ES:ViLoaded
-	CALL	V40_00
-	JNC	V30_04
-	CMP	SI,BP
-	JAE	V30_04
-	DEC	BP
-	MOV	AH,DS:[BP]
-	CMP	AH,0Dh
-	JE	V30_04
-	CMP	AH,0Ah
-	JE	V30_04
-	INC	BP
-V30_04:	CALL	V32_00
-	STC
-V30_05:	PUSHF
-	MOV	BX,ES:ViBase
-	MOV	DX,ES:ViSize
-	CALL	Window
-	POPF
-	POP	AX
-	POP	BX
-	POP	CX
-	POP	DX
-	POP	DI
-	POP	BP
-	RET
-V30_00	ENDP
+V28_40		PROC	NEAR
+		JCXZ	V28_45
+V28_41:		MOV	DI,SI
+		LODSW
+		DEC	SI
+		CMP	DS:VwTbl.Translate,OFFSET TransDBCS
+		JNE	V28_42
+		INC	SI
+		OR	AH,AH
+		JNE	V28_43
+V28_42:		CMP	AL,13
+		JE	V28_44
+		CMP	AL,10
+		JE	V28_44
+		CMP	AL,9
+		JNE	V28_43
+		OR	BL,7
+V28_43:		INC	BX
+		LOOP	V28_41
+		JMP	V28_45
+V28_44:		MOV	SI,DI
+V28_45:		RET
+V28_40		ENDP
 
-V31_00	PROC	NEAR			; Clear line
-	CALL	BasAdr
-	MOV	CL,DS:EdSize.X
-	MOV	CH,0
-	MOV	AH,Back_C
-	CALL	Color
-	MOV	AL,' '
-	REP	STOSW
-	RET
-V31_00	ENDP
+V28_50		PROC	NEAR			; Set position
+		MOV	CX,ES:Search.SrLenHex
+		CMP	AL,0
+		JNZ	V28_51
+		MOV	CX,ES:Search.SrLenText
+		CMP	DS:VwTbl.Translate,OFFSET TransDBCS
+		JNE	V28_51
+		ADD	CX,CX
+		MOV	DX,SI
+		AND	DL,1
+		MOV	DS:VwShift,DL
+V28_51:		MOV	DS:VwSrLen,CX
+		MOV	DS:VwSrTextHex,AL
+		MOV	AX,SI
+		MOV	DS:VwSearch.Lo,AX
+		MOV	DS:VwSearch.Hi,BX
+		CALL	V25_10
+		CMP	DS:VwTextHex,0		; Set column
+		JNZ	V28_59
+		MOV	SI,DS:VwFirst
+		PUSH	SI
+		CALL	ViewNextLine
+		MOV	AX,DS:VwFirst1
+		SUB	SI,AX
+		MOV	DX,DS:VwSrLen
+		CMP	DX,SI
+		JBE	V28_52
+		MOV	DX,SI
+V28_52:		MOV	CX,SI
+		SUB	CX,DX
+		POP	SI
+		PUSH	CX
+		MOV	CX,AX
+		SUB	CX,SI
+		XOR	BX,BX
+		MOV	BP,OFFSET ViewGetChar1
+		CMP	DS:VwTbl.Translate,OFFSET TransDBCS
+		JNE	V28_53
+		MOV	BP,OFFSET ViewGetChar3
+		SHR	DX,1
+		SHR	CX,1
+		JNC	V28_53
+		INC	BX
+		INC	SI
+V28_53:		ADD	SI,OFFSET VwBuffer
+		CALL	V28_40
+		MOV	CX,DX
+		MOV	DX,BX
+		CALL	V28_40
+		MOV	DI,DS:VwColText
+		MOV	AL,DS:VwSize.X
+		MOV	AH,0
+		MOV	CX,DI
+		ADD	CX,AX
+		CMP	BX,CX
+		POP	CX
+		JB	V28_57
+		MOV	DI,BX
+		SUB	DI,AX
+		JCXZ	V28_57
+V28_54:		CALL	BP
+		CMP	AL,13
+		JE	V28_57
+		CMP	AL,10
+		JE	V28_57
+		CMP	DS:VwWrap,0
+		JZ	V28_56
+		CMP	AL,' '
+		JE	V28_55
+		CMP	AL,9
+		JNE	V28_56
+V28_55:		LOOP	V28_54
+		JMP	V28_57
+V28_56:		INC	DI
+V28_57:		CMP	DX,DI
+		JA	V28_58
+		MOV	DI,DX
+		OR	DI,DI
+		JE	V28_58
+		DEC	DI
+V28_58:		MOV	DS:VwColText,DI
+V28_59:		RET
+V28_50		ENDP
 
-V32_00	PROC	NEAR			; Output line #AL
-	PUSH	BP
-	PUSH	SI
-	PUSH	DI
-	PUSH	DX
-	PUSH	CX
-	PUSH	BX
-	PUSH	AX
-	MOV	BX,ES:ViBase
-	ADD	BH,AL
-	CALL	BasAdr
-	MOV	CX,0FFFFh
-	MOV	AX,ES:ViSearch.Lo
-	MOV	BX,ES:ViSearch.Hi
-	ADD	AX,1
-	ADC	BX,0
-	SUB	AX,ES:ViOffset.Lo
-	SBB	BX,ES:ViOffset.Hi
-	JNE	V32_01
-	MOV	CX,AX
-	MOV	DX,AX
-	ADD	DL,ES:ViSrLen
-	ADC	DH,0
-	DEC	DX
-V32_01:	MOV	ES:ViTmp1,CX
-	MOV	ES:ViTmp2,DX
-	CMP	ES:ViTxHex,0
-	JZ	V32_02
-	JMP	V32_10
-V32_02:	XOR	DX,DX			; Text view
-	MOV	AX,BP
-	SUB	AX,SI
-	JB	V32_03
-	CMP	AX,2
-	JB	V32_03
-	DEC	BP
-	DEC	BP
-	MOV	AX,DS:[BP]
-	CALL	IsCrLf
-	JE	V32_03
-	INC	BP
-	INC	BP
-V32_03:	CMP	SI,BP
-	JAE	V32_06
-	LODSB
-	MOV	CX,SI
-	MOV	BX,DX
-	INC	DX
-	CMP	AL,9
-	JNE	V32_04
-	MOV	AL,' '
-	TEST	DL,7
-	JZ	V32_04
-	DEC	SI
-V32_04:	SUB	BX,ES:ViCol
-	JB	V32_03
-	CMP	BL,ES:ViSize.X
-	JAE	V32_05
-	ADD	BX,BX
-	MOV	ES:[DI+BX],AL
-	CMP	CX,ES:ViTmp1
-	JB	V32_03
-	CMP	CX,ES:ViTmp2
-	JA	V32_03
-	CMP	ES:ViSrPan,0
-	JZ	V32_03
-	MOV	AH,Cursr_C
-	CALL	Color
-	MOV	ES:[DI+BX],AX
-	JMP	V32_03
-V32_05:	MOV	BL,ES:ViSize.X
-	MOV	BH,0
-	ADD	BX,BX
-	MOV	AH,Arrow_C
-	CALL	Color
-	MOV	AL,1Ah
-	MOV	ES:[DI+BX-2],AX
-V32_06:	CMP	ES:ViCol,0
-	JE	V32_07
-	MOV	AH,Arrow_C
-	CALL	Color
-	MOV	AL,1Bh
-	MOV	ES:[DI],AX
-V32_07:	JMP	V32_16
-V32_10:	MOV	BX,ES:ViOffset.Lo	; Hex view
-	MOV	CX,ES:ViOffset.Hi
-	ADD	BX,SI
-	ADC	CX,0
-	INC	DI
-	INC	DI
-	MOV	AL,CH
-	CALL	HexByt
-	MOV	AL,CL
-	CALL	HexByt
-	MOV	AL,BH
-	CALL	HexByt
-	MOV	AL,BL
-	CALL	HexByt
-	ADD	DI,4			; Bytes
-	LEA	BX,[DI+2*52]
-	MOV	CX,16
-	MOV	AH,Cursr_C
-	CALL	Color
-V32_11:	CMP	SI,BP
-	JAE	V32_16
-	LODSB
-	MOV	ES:[BX],AL
-	CMP	AL,0
-	JNE	V32_12
-	MOV	BYTE PTR ES:[BX],'.'
-V32_12:	INC	BX
-	INC	BX
-	CALL	HexByt
-	INC	DI
-	INC	DI
-	CMP	SI,ES:ViTmp1
-	JB	V32_14
-	CMP	SI,ES:ViTmp2
-	JA	V32_14
-	CMP	ES:ViSrPan,0
-	JZ	V32_13
-	MOV	ES:[BX-1],AH
-	JMP	V32_14
-V32_13:	MOV	ES:[DI-3],AH
-	MOV	ES:[DI-5],AH
-	CMP	SI,ES:ViTmp1
-	JE	V32_14
-	CMP	CL,16
-	JAE	V32_14
-	MOV	ES:[DI-7],AH
-	MOV	ES:[DI-9],AH
-V32_14:	MOV	AL,CL
-	AND	AL,3
-	CMP	AL,1
-	JNE	V32_15
-	INC	DI
-	INC	DI
-V32_15:	LOOP	V32_11
-V32_16:	POP	AX
-	POP	BX
-	POP	CX
-	POP	DX
-	POP	DI
-	POP	SI
-	POP	BP
-	RET
-V32_00	ENDP
+V29_00:		CALL	ViewReload		; Search previous
+		CMP	ES:SrchStr,0
+		JE	V10_20
+		PUSH	DS:VwSearch.Hi
+		PUSH	DS:VwSearch.Lo
+		CALL	V28_20
+		JC	V29_01
+		ADD	SI,CX
+		ADC	DI,0
+		MOV	DS:VwSearch.Lo,SI
+		MOV	DS:VwSearch.Hi,DI
+		JMP	V29_02
+V29_01:		MOV	CX,DS:VwSearch.Lo
+		MOV	DX,DS:VwSearch.Hi
+		SUB	CX,SI
+		SBB	DX,DI
+		JNE	V29_04
+V29_02:		MOV	SI,CX			; Search in buffer
+		ADD	SI,OFFSET VwBuffer
+		CALL	SearchPrev
+		JNC	V29_05
+		MOV	AX,DS:VwOffset.Lo
+		OR	AX,DS:VwOffset.Hi
+		JE	V28_07
+V29_03:		SUB	DS:VwSearch.Lo,SI	; Search on disk
+		SBB	DS:VwSearch.Hi,0
+V29_04:		MOV	CX,DS:VwSearch.Lo
+		MOV	DX,DS:VwSearch.Hi
+		MOV	BX,0FFFFh
+		CALL	V28_30
+		JC	V28_08
+		ADD	SI,CX
+		PUSH	DS
+		MOV	DS,AX
+		CALL	SearchPrev
+		POP	DS
+		JNC	V29_05
+		OR	SI,SI
+		JNE	V29_03
+		JMP	V28_07
+V29_05:		MOV	BX,SI
+		XOR	SI,SI
+		SUB	SI,BX
+		JMP	V28_10
 
-V40_00	PROC	NEAR			; Test 100%
-	PUSH	DS
-	PUSH	DX
-	PUSH	BX
-	PUSH	AX
-	PUSH	ES
-	POP	DS
-	MOV	AX,DS:ViOffset.Lo
-	MOV	BX,DS:ViOffset.Hi
-	ADD	AX,DS:ViLoaded
-	ADC	BX,0
-	CMP	BX,DS:ViLen.Hi
-	JA	V40_01
-	JB	V40_02
-	CMP	AX,DS:ViLen.Lo
-	JB	V40_02
-V40_01:	MOV	DS:Vi100pc,1
-	CMP	DS:ViStatus,0
-	JZ	V40_02
-	MOV	BYTE PTR DS:ScrBuf[2*75],'1'
-	MOV	BYTE PTR DS:ScrBuf[2*76],'0'
-	MOV	BYTE PTR DS:ScrBuf[2*77],'0'
-	MOV	BX,75
-	MOV	DX,103h
-	CALL	Window
-	CLC
-V40_02:	POP	AX
-	POP	BX
-	POP	DX
-	POP	DS
-	RET
-V40_00	ENDP
+;---------------------------------------------------------------
+;	Init viewer
+;		DS:SI - file
+;		   AL - don't show error
+;		   BX - window base
+;		   DX - window size
+;		   BP - limit in paragraphs
+;	Return:	   BP - limit in paragraphs
+;		   DS - view segment
+;		   BX - handle
+;		   CY - error
+;---------------------------------------------------------------
+ViewInit	PROC	FAR
+		MOV	CL,AL
+		XCHG	DX,SI
+		CALL	ChgDisk
+		JC	@@Error
+		MOV	AL,40h
+		CALL	OpenFil
+		JNC	@@Break
+		CMP	AX,53h
+		JE	@@Error
+		OR	CL,CL
+		JNE	@@Error
+		MOV	DX,OFFSET ReadView_T
+		MOV	BP,OFFSET FndEr_B
+		CALL	Dialog
+  @@Error:	STC
+		JMP	@@Exit
+  @@Break:	CALL	TstBrk
+		JC	@@Error
+		MOV	DI,DS:WorkBuffer
+		MOV	DS,DI
+		MOV	DX,ES
+		ADD	DX,ES:SizeDataSeg
+		SUB	DX,DI
+		CMP	DX,BP
+		JBE	@@BufSize
+		MOV	DX,BP
+  @@BufSize:	MOV	BP,DX
+		MOV	CL,4
+		SHL	DX,CL
+		SUB	DX,OFFSET VwBuffer
+		MOV	DS:VwSpace,DX
+		MOV	DS:VwHandle,AX
+		MOV	DS:VwBase,BX
+		MOV	DS:VwSize,SI
+		MOV	BX,AX
+		XOR	CX,CX
+		XOR	DX,DX
+		MOV	AX,4202h
+		CALL	Intr21
+		MOV	DS:VwLen.Lo,AX
+		MOV	DS:VwLen.Hi,DX
+		XOR	AX,AX
+		MOV	DS:VwOffset.Lo,AX
+		MOV	DS:VwOffset.Hi,AX
+		MOV	DS:VwLoaded,AX
+		MOV	DS:VwFirst,AX
+		MOV	DS:VwFirst1,0FFFFh
+		MOV	DS:VwColText,AX
+		MOV	DS:VwColHex,AX
+		MOV	DS:VwHexSize,16
+		MOV	DS:VwTextHex,AL
+		MOV	DS:VwWrap,1
+		MOV	DS:VwShift,AL
+		MOV	DS:VwTbl.TblNumb,AL
+		MOV	DS:VwTbl.Translate,OFFSET TransNone
+		MOV	DS:VwSrLen,AX
+		MOV	CX,DS:VwSpace
+		MOV	AX,4000h
+		CMP	AX,CX
+		JBE	@@SetLimit
+		MOV	AX,CX
+  @@SetLimit:	MOV	DS:VwSpace,AX
+		CALL	ViewReadMore
+		MOV	DS:VwSpace,CX
+		CLC
+  @@Exit:	RET
+ViewInit	ENDP
 
-V50_00	PROC	NEAR			; Read next part
-	PUSH	SI
-	PUSH	DI
-	PUSH	DX
-	PUSH	CX
-	PUSH	BX
-	PUSH	AX
-	MOV	DX,ES:ViSpace
-	SHR	DX,1
-	ADD	ES:ViOffset.Lo,DX
-	ADC	ES:ViOffset.Hi,0
-	SUB	ES:ViFirst,DX
-	MOV	SI,ES:ViSpace
-	DEC	SI
-	DEC	SI
-	MOV	DI,SI
-	MOV	WORD PTR DS:[DI],0
-V50_01:	CMP	SI,ES:ViEndTab
-	JB	V50_02
-	MOV	AX,DS:[SI]
-	DEC	SI
-	DEC	SI
-	SUB	AX,DX
-	JBE	V50_01
-	DEC	DI
-	DEC	DI
-	MOV	DS:[DI],AX
-	JMP	V50_01
-V50_02:	MOV	ES:ViEndTab,DI
-	MOV	SI,DX
-	MOV	AX,ES:ViLen.Lo
-	MOV	BX,ES:ViLen.Hi
-	SUB	AX,ES:ViOffset.Lo
-	SBB	BX,ES:ViOffset.Hi
-	JNE	V50_03
-	CMP	DI,AX
-	JBE	V50_03
-	MOV	DI,AX
-V50_03:	MOV	CX,ES:ViLoaded
-	MOV	ES:ViLoaded,DI
-	MOV	BX,ES:ViEndTab
-	PUSH	ES
-	PUSH	DS
-	POP	ES
-	XOR	DI,DI
-	SUB	CX,SI
-	JE	V50_04
-	REP	MOVSB
-V50_04:	POP	ES
-	MOV	CX,BX
-	SUB	CX,DI
-	MOV	BX,ES:ViHandle
-	PUSH	DI
-	PUSH	CX
-	MOV	SI,ES:ViOffset.Lo
-	ADD	SI,DI
-	MOV	DI,ES:ViOffset.Hi
-	ADC	DI,0
-	MOV	DX,SI
-	MOV	CX,DI
-	MOV	AX,4200h
-	CALL	Intr21
-	CMP	AX,SI
-	POP	CX
-	POP	AX
-	JNE	V50_05
-	CMP	DX,DI
-	JNE	V50_05
-	MOV	DX,AX
-	CALL	V55_00
-V50_05:	MOV	DI,ES:ViEndTab
-	MOV	SI,DS:[DI]
-	INC	DI
-	INC	DI
-	CALL	V60_00
-	POP	AX
-	POP	BX
-	POP	CX
-	POP	DX
-	POP	DI
-	POP	SI
-	RET
-V50_00	ENDP
+;---------------------------------------------------------------
+;	Output status line
+;---------------------------------------------------------------
+ViewStatus	PROC	FAR
+		USES	AX,BX
+		MOV	DS:Vw100pc,0
+		MOV	BX,DS:VwStatus
+		OR	BX,BX
+		JE	@@Exit
+		MOV	AL,0
+		CALL	BX
+  @@Exit:	RET
+ViewStatus	ENDP
 
-V51_00	PROC	NEAR			; Read previous part
-	PUSH	SI
-	PUSH	DI
-	PUSH	DX
-	PUSH	CX
-	PUSH	BX
-	PUSH	AX
-	MOV	DX,ES:ViSpace
-	SHR	DX,1
-	CMP	ES:ViOffset.Hi,0
-	JNE	V51_01
-	MOV	AX,ES:ViOffset.Lo
-	CMP	DX,AX
-	JBE	V51_01
-	MOV	DX,AX
-V51_01:	SUB	ES:ViOffset.Lo,DX
-	SBB	ES:ViOffset.Hi,0
-	ADD	ES:ViFirst,DX
-	MOV	BX,ES:ViSpace
-	MOV	AX,ES:ViLoaded
-	ADD	AX,DX
-	JC	V51_02
-	CMP	AX,BX
-	JAE	V51_02
-	MOV	BX,AX
-V51_02:	MOV	ES:ViLoaded,BX
-	MOV	DI,ES:ViSpace
-	MOV	BX,DI
-	XOR	CX,CX
-	DEC	BX
-	DEC	BX
-	CMP	BX,ES:ViEndTab
-	JBE	V51_03
-	MOV	CX,DS:[BX-2]
-V51_03:	ADD	CX,DX
-	PUSH	CX
-	MOV	SI,DI
-	SUB	SI,DX
-	MOV	CX,SI
-	DEC	SI
-	DEC	DI
-	PUSH	ES
-	PUSH	DS
-	POP	ES
-	STD
-	REP	MOVSB
-	POP	ES
-	CLD
-	PUSH	DX
-	MOV	BX,ES:ViHandle
-	MOV	SI,ES:ViOffset.Lo
-	MOV	DI,ES:ViOffset.Hi
-	MOV	DX,SI
-	MOV	CX,DI
-	MOV	AX,4200h
-	CALL	Intr21
-	POP	CX
-	CMP	AX,SI
-	JNE	V51_04
-	CMP	DX,DI
-	JNE	V51_04
-	XOR	DX,DX
-	CALL	V55_00
-V51_04:	XOR	SI,SI
-	MOV	DI,ES:ViSpace
-	CALL	V60_00
-	POP	SI
-V51_05:	CMP	DI,ES:ViEndTab
-	JBE	V51_06
-	DEC	DI
-	DEC	DI
-	CMP	SI,DS:[DI]
-	JE	V51_06
-	JA	V51_05
-	INC	DI
-	INC	DI
-	CALL	V60_00
-V51_06:	POP	AX
-	POP	BX
-	POP	CX
-	POP	DX
-	POP	DI
-	POP	SI
-	RET
-V51_00	ENDP
+ViewStat0	PROC	NEAR			; Full screen view
+		USES	AX,BX,CX,DX,SI,DI
+		MOV	CX,100
+		CMP	AL,0
+		JNZ	@@PutPerCent
+		MOV	CX,DS:VwColText		; Col nnn
+		CMP	DS:VwTextHex,0
+		JZ	@@Column
+		MOV	CX,DS:VwColHex
+  @@Column:	MOV	DI,OFFSET TmpBuf
+		PUSH	DI
+		XOR	BX,BX
+		MOV	AL,1
+		CALL	Number
+		MOV	AL,' '
+		MOV	CX,6
+		PUSH	CX
+		REP	STOSB
+		POP	CX
+		POP	SI
+		MOV	BL,ES:Columns
+		SUB	BL,34
+		PUSH	DS
+		PUSH	ES
+		POP	DS
+		CALL	BasAdr
+  @@WriteCol:	MOVSB
+		INC	DI
+		LOOP	@@WriteCol
+		PUSH	DS
+		POP	ES
+		POP	DS
+		CALL	ViewCalcPerCent		; %
+  @@PutPerCent:	MOV	DL,ES:Columns
+		MOV	BL,DL
+		SUB	BL,5
+		MOV	BH,0
+		CALL	ViewPutPerCent
+		XOR	BX,BX
+		CALL	Window
+		RET
+ViewStat0	ENDP
 
-V55_00	PROC	NEAR			; Read block
-	PUSH	ES
-	PUSH	DI
-	PUSH	CX
-	PUSH	DS
-	POP	ES
-	MOV	DI,DX
-	MOV	AL,0
-	REP	STOSB
-	POP	CX
-	POP	DI
-	POP	ES
-	MOV	AH,3Fh
-	CALL	Intr21
-	RET
-V55_00	ENDP
+ViewStat1a	PROC	NEAR			; Quick view
+		USES	BX,DX
+		CALL	ViewStat1
+		RET
+ViewStat1a	ENDP
 
-V60_00	PROC	NEAR			; Format text
-	PUSH	SI
-	PUSH	DI
-	PUSH	DX
-	PUSH	BX
-	PUSH	AX
-	MOV	DX,ES:ViLoaded
-V60_01:	XOR	BX,BX
-	CMP	SI,DI
-	JAE	V60_02
-	DEC	DI
-	DEC	DI
-	MOV	DS:[DI],SI
-	CMP	DI,DX
-	JAE	V60_03
-V60_02:	MOV	DX,DI
-V60_03:	CMP	SI,DX
-	JAE	V60_06
-	LODSW
-	CMP	SI,DX
-	JA	V60_04
-	CALL	IsCrLf
-	JE	V60_01
-V60_04:	DEC	SI
-	CMP	AL,9
-	JNE	V60_05
-	OR	BL,7
-V60_05:	INC	BX
-	CMP	BX,80
-	JB	V60_03
-	JA	V60_01
-	MOV	AX,DS:[SI]
-	CALL	IsCrLf
-	JE	V60_03
-	CMP	SI,DX
-	JB	V60_01
-V60_06:	MOV	ES:ViLoaded,DX
-	MOV	ES:ViEndTab,DI
-	MOV	AX,ES:ViSpace
-	DEC	AX
-	DEC	AX
-	MOV	ES:ViPoint,AX
-	POP	AX
-	POP	BX
-	POP	DX
-	POP	DI
-	POP	SI
-	RET
-V60_00	ENDP
+ViewStat1b	PROC	NEAR
+		USES	BX,DX
+		CALL	ViewStat1
+		CALL	Window
+		RET
+ViewStat1b	ENDP
 
-V80_00	PROC	NEAR
-	PUSH	DS
-	PUSH	ES
-	POP	DS
-	MOV	BX,528h
-	MOV	BP,OFFSET SrFor_P
-	CALL	DialBox
-	CALL	Window
-	CALL	V81_00
-	POP	DS
-	RET
-V80_00	ENDP
+ViewStat1	PROC	NEAR
+		USES	AX,CX,SI,DI
+		MOV	CX,100
+		CMP	AL,0
+		JNZ	@@PutPerCent
+		CALL	ViewCalcPerCent
+  @@PutPerCent:	MOV	BX,DS:VwBase
+		MOV	DX,DS:VwSize
+		ADD	BX,DX
+		INC	BH
+		SUB	BL,4
+		MOV	DL,3
+		CALL	ViewPutPerCent
+		RET
+ViewStat1	ENDP
 
-V81_00	PROC	NEAR
-	PUSH	SI
-	MOV	SI,OFFSET SrchStr
-	MOV	DI,OFFSET HelpBuf
-	MOV	CX,LenStr+1
-	PUSH	DI
-	CALL	MvzLine
-	POP	SI
-	CALL	PathLin
-	SUB	DI,SI
-	MOV	DS:[SI+90],DI
-	MOV	DS:HexLen,0
-	CMP	DS:ViTxHex,0
-	JZ	V81_04
-	MOV	SI,OFFSET SrchStr
-	MOV	DI,OFFSET HelpBuf+100
-V81_01:	LODSB
-	CMP	AL,' '
-	JE	V81_01
-	CMP	AL,0
-	JE	V81_05
-	CALL	TstHex
-	JC	V81_04
-	MOV	DS:[DI],AL
-	INC	DS:HexLen
-	LODSB
-	CMP	AL,0
-	JE	V81_05
-	CALL	TstHex
-	JC	V81_02
-	MOV	AH,DS:[DI]
-	MOV	CL,4
-	SHL	AH,CL
-	ADD	AL,AH
-	MOV	DS:[DI],AL
-	INC	SI
-V81_02:	DEC	SI
-	INC	DI
-V81_03:	LODSB
-	CMP	AL,' '
-	JE	V81_03
-	CMP	AL,','
-	JE	V81_01
-	DEC	SI
-	JMP	V81_01
-V81_04:	MOV	DS:HexLen,0
-V81_05:	POP	SI
-	RET
-V81_00	ENDP
+ViewCalcPerCent	PROC	NEAR
+		MOV	SI,DS:VwFirst
+		MOV	AX,DS:VwOffset.Lo
+		MOV	BX,DS:VwOffset.Hi
+		ADD	AX,SI
+		ADC	BX,0
+		MOV	CX,100
+		XOR	DX,DX
+		XOR	SI,SI
+		XOR	DI,DI
+  @@Mul:	ADD	DX,AX
+		ADC	SI,BX
+		ADC	DI,0
+		LOOP	@@Mul
+		MOV	AX,DS:VwLen.Lo
+		MOV	BX,DS:VwLen.Hi
+		MOV	CX,AX
+		OR	CX,BX
+		JE	@@Exit
+		MOV	CX,0FFFFh
+  @@Div:	INC	CX
+		SUB	DX,AX
+		SBB	SI,BX
+		SBB	DI,0
+		JNB	@@Div
+  @@Exit:	RET
+ViewCalcPerCent	ENDP
 
-V82_00	PROC	NEAR			; Search
-	PUSH	DX
-	PUSH	CX
-	PUSH	BX
-	MOV	DX,WORD PTR ES:HelpBuf[90]
-	SUB	DX,ES:HexLen
-	SUB	CX,WORD PTR ES:HelpBuf[90]
-	JAE	V82_01
-	ADD	DX,CX
-	CMC
-	JC	V82_07
-	XOR	CX,CX
-	INC	DX
-	JMP	V82_06
-V82_01:	INC	CX
-V82_02:	PUSH	CX
-	MOV	BX,SI
-	MOV	DI,OFFSET HelpBuf
-	MOV	CX,ES:[DI+90]
-V82_03:	LODSB
-	CALL	UpCase
-	SCASB
-	LOOPE	V82_03
-	MOV	AL,1
-	JE	V82_05
-	MOV	SI,BX
-V82_04:	MOV	DI,OFFSET HelpBuf[100]
-	MOV	CX,ES:[DI+90]
-	JCXZ	V82_05
-	REPE	CMPSB
-	MOV	AL,0
-V82_05:	POP	CX
-	JE	V82_07
-	LEA	SI,[BX+1]
-	LOOP	V82_02
-V82_06:	SUB	DX,1
-	JC	V82_07
-	INC	CX
-	PUSH	CX
-	MOV	BX,SI
-	JMP	V82_04
-V82_07:	POP	BX
-	POP	CX
-	POP	DX
-	RET
-V82_00	ENDP
+ViewPutPerCent	PROC	NEAR
+		USES	DS,ES
+		PUSH	BX
+		XOR	BX,BX
+		MOV	DI,OFFSET TmpBuf[0]
+		MOV	AL,3
+		CALL	Number
+		POP	BX
+		MOV	SI,OFFSET TmpBuf[10]
+		MOV	CX,3
+		PUSH	ES
+		POP	DS
+		CALL	BasAdr
+  @@WrPerCent:	MOVSB
+		INC	DI
+		LOOP	@@WrPerCent
+		MOV	DH,1
+		RET
+ViewPutPerCent	ENDP
+
+;---------------------------------------------------------------
+;	Output screen if size changed
+;---------------------------------------------------------------
+ViewReload	PROC	NEAR
+		USES	AX,BX,CX,DX,SI,BP
+		MOV	BX,DS:VwHandle
+		CMP	BX,0FFFEh
+		JAE	@@Exit
+		XOR	CX,CX
+		XOR	DX,DX
+		MOV	AX,4202h
+		CALL	Intr21
+		MOV	BX,AX
+		MOV	CX,DX
+		XCHG	BX,DS:VwLen.Lo
+		XCHG	CX,DS:VwLen.Hi
+		XOR	BX,AX
+		XOR	CX,DX
+		OR	CX,BX
+		JE	@@Exit
+		MOV	CL,0
+		MOV	BX,AX
+		MOV	SI,DX
+		SUB	AX,DS:VwOffset.Lo
+		SBB	DX,DS:VwOffset.Hi
+		JA	@@Status
+		JE	@@CmpLoaded
+		MOV	DS:VwOffset.Lo,BX
+		MOV	DS:VwOffset.Hi,SI
+		XOR	AX,AX
+		JMP	@@Reduse
+  @@CmpLoaded:	MOV	DX,DS:VwLoaded
+		CMP	DX,AX
+		JBE	@@Status
+  @@Reduse:	MOV	DS:VwLoaded,AX
+		INC	CX
+  @@Status:	PUSH	DS
+		MOV	AX,DS:VwLen.Lo
+		MOV	BX,DS:VwLen.Hi
+		MOV	ES:TmpBuf.Lo,AX
+		MOV	ES:TmpBuf.Hi,BX
+		MOV	DS,CS:SubsSeg
+		MOV	BL,ES:Columns
+		MOV	BH,0
+		MOV	AX,38
+		SUB	BX,AX
+		MOV	BP,OFFSET Status_P
+		MOV	DX,OFFSET ViewStat_T
+		MOV	SI,OFFSET ViewStat2_S
+		CALL	NgLine
+		POP	DS
+		MOV	AL,DS:Vw100pc
+		CALL	ViewStatus
+		OR	CL,CL
+		JNZ	@@SetFirst
+		CMP	AL,0
+		JZ	@@Exit
+		CALL	ViewReadMore
+		JMP	@@Screen
+  @@SetFirst:	MOV	DS:VwFirst1,0FFFFh
+		MOV	SI,DS:VwLoaded
+		CMP	SI,DS:VwFirst
+		JA	@@Screen
+		MOV	DS:VwFirst,SI
+		CALL	ViewEndLine
+		JNC	@@First
+		MOV	AX,DS:VwSpace
+		SUB	AX,DS:VwLoaded
+		CALL	ViewReadPrev1
+		MOV	SI,DS:VwFirst
+		CALL	ViewEndLine
+  @@First:	MOV	DS:VwFirst,SI
+  @@Screen:	CALL	ViewScreen
+		JNC	@@Exit
+		CALL	ViewChk100
+  @@Exit:	RET
+ViewReload	ENDP
+
+ViewEndLine	PROC	NEAR
+		CMP	DS:VwTextHex,0
+		JZ	@@BegLine
+		CMP	SI,1
+		JB	@@Exit
+		DEC	SI
+  @@BegLine:	CALL	ViewBegLine
+  @@Exit:	RET
+ViewEndLine	ENDP
+
+;---------------------------------------------------------------
+;	Output screen
+;	Return:	   CY - end found
+;---------------------------------------------------------------
+ViewScreen	PROC	NEAR
+		USES	BX,DX
+		CALL	ViewScreen0
+		PUSHF
+		MOV	BX,DS:VwBase
+		MOV	DX,DS:VwSize
+		CALL	Window
+		POPF
+		RET
+ViewScreen	ENDP
+
+ViewScreen0	PROC	FAR
+		USES	AX,BX,CX,DI,BP
+		MOV	BX,DS:VwBase		; Clear window
+		MOV	CL,DS:VwSize.Y
+		MOV	CH,0
+		PUSH	CX
+		MOV	AL,0
+  @@Cls:	CALL	ViewClrLine
+		INC	BH
+		LOOP	@@Cls
+		POP	CX
+		MOV	BP,DS:VwFirst
+		MOV	AL,0
+  @@WriteLine:	MOV	SI,BP
+		CALL	ViewNextLine
+		XCHG	BP,SI
+		JC	@@EndBuffer
+		CALL	ViewPutLine
+		INC	AX
+		LOOP	@@WriteLine
+		CLC
+		JMP	@@Exit
+  @@EndBuffer:	CALL	ViewChk100
+		CALL	ViewPutLine
+		STC
+  @@Exit:	RET
+ViewScreen0	ENDP
+
+;---------------------------------------------------------------
+;	Clear line
+;		BH BL - base
+;---------------------------------------------------------------
+ViewClrLine	PROC	NEAR
+		USES	AX,CX,DI,ES
+		MOV	CL,DS:VwSize.X
+		MOV	CH,0
+		MOV	AH,Back_C
+		CALL	Color
+		MOV	AL,' '
+		CALL	BasAdr
+		REP	STOSW
+		RET
+ViewClrLine	ENDP
+
+;---------------------------------------------------------------
+;	Check end of file is loaded
+;	Return:	   CY - not loaded
+;---------------------------------------------------------------
+ViewChkEnd	PROC	NEAR
+		USES	AX,BX
+		MOV	AX,DS:VwOffset.Lo
+		MOV	BX,DS:VwOffset.Hi
+		ADD	AX,DS:VwLoaded
+		ADC	BX,0
+		CMP	BX,DS:VwLen.Hi
+		JNE	@@Exit
+		CMP	AX,DS:VwLen.Lo
+  @@Exit:	RET
+ViewChkEnd	ENDP
+
+;---------------------------------------------------------------
+;	Check end of file is loaded, output 100%
+;	Return:	   CY - not loaded
+;---------------------------------------------------------------
+ViewChk100	PROC	NEAR
+		USES	AX,BX
+		CALL	ViewChkEnd
+		JC	@@Exit
+		MOV	DS:Vw100pc,1
+		MOV	BX,DS:VwStatus
+		OR	BX,BX
+		JE	@@Exit
+		MOV	AL,1
+		CALL	BX
+		CLC
+  @@Exit:	RET
+ViewChk100	ENDP
+
+;---------------------------------------------------------------
+;	Find beginning of line
+;		   SI - offset
+;	Return:    SI - offset of the beginning of line
+;		   CY - not found
+;---------------------------------------------------------------
+ViewBegLine	PROC	NEAR
+		USES	AX,BX,CX,DX,DI,BP
+		CMP	DS:VwTextHex,0
+		JNZ	@@Hex
+		MOV	DH,DS:VwWrap
+		MOV	DI,SI
+		MOV	CX,SI
+		ADD	SI,OFFSET VwBuffer-1
+		STD
+		JCXZ	@@Found
+		MOV	BP,OFFSET ViewGetChar1
+		CMP	DS:VwTbl.Translate,OFFSET TransDBCS
+		JNE	@@Char
+		MOV	BP,OFFSET ViewGetChar2
+		MOV	AX,DS:VwOffset.Lo
+		ADD	AX,SI
+		ADD	AL,DS:VwShift
+		AND	AL,1
+		JZ	@@Char
+		LODSB
+		CMP	DI,DS:VwLoaded
+		JAE	@@ChkCrLf
+		JMP	@@NextChar
+  @@Char:	CALL	BP
+		JC	@@NextChar
+  @@ChkCrLf:	CMP	AL,13
+		JE	@@ChkLast
+		CMP	AL,10
+		JE	@@ChkLast
+  @@NextChar:	LOOP	@@Char
+		JMP	@@Found
+  @@ChkLast:	LEA	BX,[SI+2]
+		SUB	BX,OFFSET VwBuffer
+		CMP	BP,OFFSET ViewGetChar1
+		JE	@@FirstChar
+		INC	BX
+  @@FirstChar:	CMP	BX,DS:VwLoaded
+		JAE	@@Found
+		MOV	AH,DS:[BX+VwBuffer]
+		CMP	BP,OFFSET ViewGetChar1
+		JE	@@Cmp
+		INC	BX
+		CMP	BX,DS:VwLoaded
+		JAE	@@Cmp
+		CMP	DS:[BX+VwBuffer],0
+		JNE	@@Found
+  @@Cmp:	CMP	AH,AL
+		JE	@@Found
+		CMP	AH,13
+		JE	@@NextCrLf
+		CMP	AH,10
+		JE	@@NextCrLf
+		JMP	@@Found
+  @@CrLf:	MOV	AH,AL
+		CALL	BP
+		JC	@@NextChar
+		CMP	AL,AH
+		JE	@@Found
+		CMP	AL,13
+		JE	@@NextCrLf
+		CMP	AL,10
+		JNE	@@NextChar
+  @@NextCrLf:	MOV	DH,1
+		LOOP	@@CrLf
+  @@Found:	CLD
+		SUB	SI,OFFSET VwBuffer-1
+		JCXZ	@@BegBuf
+		INC	SI
+		CMP	BP,OFFSET ViewGetChar1
+		JE	@@BegBuf
+		CMP	SI,DS:VwLoaded
+		JAE	@@BegBuf
+		INC	SI
+  @@BegBuf:	MOV	CX,DI
+		MOV	DI,OFFSET TmpBuf+2
+		OR	DH,DH
+		JZ	@@ChkBegin
+  @@NextLine:	MOV	AX,SI
+		CALL	ViewNextLine
+		JC	@@SetLine
+		CMP	SI,CX
+		JA	@@SetLine
+		JE	@@ChkBegin
+		CMP	DI,OFFSET TmpBuf+256
+		JBE	@@SavePoint
+		PUSH	DS
+		PUSH	SI
+		PUSH	CX
+		PUSH	ES
+		POP	DS
+		MOV	CX,DI
+		MOV	DI,OFFSET TmpBuf+2
+		LEA	SI,[DI+64]
+		SUB	CX,SI
+		SHR	CX,1
+		REP	MOVSW
+		POP	CX
+		POP	SI
+		POP	DS
+  @@SavePoint:	STOSW
+		JMP	@@NextLine
+  @@SetLine:	MOV	SI,AX
+  @@ChkBegin:	MOV	WORD PTR ES:TmpBuf[0],DI
+		OR	SI,SI
+		JNE	@@Exit
+		MOV	AX,DS:VwOffset.Lo
+		OR	AX,DS:VwOffset.Hi
+		JE	@@Exit
+		JMP	@@Error
+  @@Hex:	MOV	WORD PTR ES:TmpBuf[0],0
+		MOV	BX,DS:VwOffset.Lo
+		MOV	AX,DS:VwOffset.Hi
+		ADD	BX,SI
+		ADC	AX,0
+		XOR	DX,DX
+		DIV	DS:VwHexSize
+		MOV	AX,BX
+		DIV	DS:VwHexSize
+		SUB	SI,DX
+		JAE	@@Exit
+  @@Error:	XOR	SI,SI
+		STC
+  @@Exit:	RET
+ViewBegLine	ENDP
+
+ViewGetChar1	PROC	NEAR
+		LODSB
+		CLC
+		RET
+ViewGetChar1	ENDP
+
+ViewGetChar2	PROC	NEAR
+		LODSB
+		CMP	CX,1
+		JE	@@Zero
+		DEC	CX
+		CMP	AL,0
+		LODSB
+		JE	@@Exit
+  @@Zero:	MOV	AL,0
+		STC
+  @@Exit:	RET
+ViewGetChar2	ENDP
+
+;---------------------------------------------------------------
+;	Find next line
+;		   SI - offset of line
+;	Return:	   SI - offset of next line
+;		   CY - not found
+;---------------------------------------------------------------
+ViewNextLine	PROC	NEAR
+		USES	AX,BX,CX,DX,DI,BP
+		MOV	DI,SI
+		CMP	DS:VwTextHex,0
+		JNZ	@@Hex
+		MOV	CX,DS:VwLoaded
+		SUB	CX,SI
+		JBE	@@Error
+		XOR	BX,BX
+		XOR	DX,DX
+		ADD	SI,OFFSET VwBuffer
+		MOV	BP,OFFSET ViewGetChar1
+		CMP	DS:VwTbl.Translate,OFFSET TransDBCS
+		JNE	@@Char
+		MOV	BP,OFFSET ViewGetChar3
+		MOV	AX,DS:VwOffset.Lo
+		ADD	AX,DI
+		ADD	AL,DS:VwShift
+		AND	AL,1
+		JZ	@@Char
+		INC	SI
+		JMP	@@NotChar
+  @@Char:	CALL	BP
+		JNC	@@CrLf
+  @@NotChar:	CMP	DS:VwWrap,0
+		JZ	@@Next
+		JMP	@@ChkEnd
+  @@CrLf:	CMP	AL,13
+		JE	@@FoundCr
+		CMP	AL,10
+		JE	@@FoundLf
+		CMP	DS:VwWrap,0
+		JZ	@@Next
+		CMP	AL,' '
+		JE	@@Space
+		CMP	AL,9
+		JNE	@@ChkEnd
+		OR	BL,7
+  @@Space:	INC	BX
+		JE	@@Error
+		JMP	@@SaveLoc
+  @@ChkEnd:	INC	BX
+		JE	@@Error
+		MOV	AL,ES:Columns
+		MOV	AH,0
+		CMP	BX,AX
+		JB	@@Next
+		JE	@@ChkLoc
+		MOV	SI,DX
+  @@Found:	SUB	SI,OFFSET VwBuffer
+		JMP	@@Exit
+  @@FoundCr:	MOV	AH,10
+		JMP	@@CrLf2
+  @@FoundLf:	MOV	AH,13
+  @@CrLf2:	CMP	CX,1
+		JE	@@LastChar
+		PUSH	SI
+		CALL	BP
+		CMP	AL,AH
+		POP	AX
+		JE	@@Found
+		MOV	SI,AX
+		JMP	@@Found
+  @@LastChar:	CALL	ViewChkEnd
+		JNC	@@Found
+		JMP	@@Error
+  @@ChkLoc:	OR	DX,DX
+		JNE	@@Next
+  @@SaveLoc:	MOV	DX,SI
+  @@Next:	LOOP	@@Char
+		JMP	@@Error
+  @@Hex:	ADD	SI,DS:VwHexSize
+		CALL	ViewBegLine
+		CMP	DS:VwLoaded,SI
+		JA	@@Exit
+  @@Error:	MOV	SI,DS:VwLoaded
+		STC
+  @@Exit:	RET
+ViewNextLine	ENDP
+
+ViewGetChar3	PROC	NEAR
+		LODSB
+		CMP	CX,1
+		JE	@@Exit
+		DEC	CX
+		CMP	BYTE PTR DS:[SI],0
+		JE	@@SkipHi
+		MOV	AL,'.'
+		STC
+  @@SkipHi:	INC	SI
+  @@Exit:	RET
+ViewGetChar3	ENDP
+
+;---------------------------------------------------------------
+;	Find previous line
+;		   SI - offset of line
+;	Return:	   SI - offset of previous line
+;		   CY - not found
+;---------------------------------------------------------------
+ViewPrevLine	PROC	NEAR
+		CMP	SI,1
+		JB	@@Exit
+		DEC	SI
+		CALL	ViewBegLine
+  @@Exit:	RET
+ViewPrevLine	ENDP
+
+;---------------------------------------------------------------
+;	Find previous lines
+;		   CX - number of lines
+;		   SI - offset of line
+;	Return:	   SI - offset of previous line
+;		   CY - not found
+;---------------------------------------------------------------
+ViewPrevLines	PROC	NEAR
+		USES	AX,DI
+		MOV	WORD PTR ES:TmpBuf[0],0
+  @@Line:	MOV	DI,WORD PTR ES:TmpBuf[0]
+		CMP	DI,OFFSET TmpBuf+2
+		JBE	@@PrevLine
+		DEC	DI
+		DEC	DI
+		MOV	WORD PTR ES:TmpBuf[0],DI
+		MOV	SI,ES:[DI]
+		OR	SI,SI
+		JNE	@@Next
+		MOV	AX,DS:VwOffset.Lo
+		OR	AX,DS:VwOffset.Hi
+		JE	@@Next
+		STC
+		JMP	@@Exit
+  @@PrevLine:	CALL	ViewPrevLine
+		JC	@@Exit
+  @@Next:	LOOP	@@Line
+  @@Exit:	RET
+ViewPrevLines	ENDP
+
+;---------------------------------------------------------------
+;	Output line
+;		   AL - line number
+;		   SI - line offset
+;---------------------------------------------------------------
+ViewPutLine	PROC	NEAR
+		LOCAL	PatStart:WORD
+		LOCAL	PatEnd  :WORD
+		LOCAL	Limit	:WORD
+		USES	AX,BX,CX,DX,SI,DI
+		MOV	BX,DS:VwBase
+		ADD	BH,AL
+		PUSH	ES
+		CALL	BasAdr
+		POP	ES
+		MOV	CX,0FFFFh
+		MOV	AX,DS:VwSearch.Lo
+		MOV	BX,DS:VwSearch.Hi
+		ADD	AX,OFFSET VwBuffer+1
+		ADC	BX,0
+		SUB	AX,DS:VwOffset.Lo
+		SBB	BX,DS:VwOffset.Hi
+		JNE	@@InitVars
+		MOV	CX,AX
+		ADD	AX,DS:VwSrLen
+		JNC	@@InitVars
+		XOR	AX,AX
+  @@InitVars:	DEC	AX
+		MOV	PatStart,CX
+		MOV	PatEnd,AX
+		MOV	AX,[BP]
+		ADD	AX,OFFSET VwBuffer
+		MOV	Limit,AX
+		CMP	DS:VwTextHex,0
+		JNZ	@@HexMode
+		XOR	DX,DX			; Text view
+		MOV	AX,SI
+		ADD	SI,OFFSET VwBuffer
+		CMP	DS:VwTbl.Translate,OFFSET TransDBCS
+		JNE	@@GetChar
+		ADD	AX,DS:VwOffset.Lo
+		ADD	AL,DS:VwShift
+		AND	AL,1
+		JZ	@@GetChar
+		CMP	SI,Limit
+		JAE	@@ExitText
+		LODSB
+		MOV	AH,AL
+		MOV	AL,0
+		JMP	@@Decode
+  @@GetChar:	CMP	SI,Limit
+		JAE	@@ExitText
+		LODSW
+		DEC	SI
+		CMP	DS:VwTbl.Translate,OFFSET TransDBCS
+		JNE	@@Decode
+		CMP	SI,Limit
+		JB	@@HiByte
+		MOV	AH,0
+  @@HiByte:	INC	SI
+  @@Decode:	MOV	BX,OFFSET VwTbl
+		CALL	DS:VwTbl.Translate
+		CMP	AL,13
+		JE	@@ExitText
+		CMP	AL,10
+		JE	@@ExitText
+		MOV	CX,SI
+		MOV	BX,DX
+		INC	DX
+		CMP	AL,9
+		JNE	@@SubCol
+		MOV	AL,' '
+		TEST	DL,7
+		JZ	@@SubCol
+		DEC	SI
+		CMP	DS:VwTbl.Translate,OFFSET TransDBCS
+		JNE	@@SubCol
+		DEC	SI
+  @@SubCol:	SUB	BX,DS:VwColText
+		JB	@@GetChar
+		OR	BH,BH
+		JNE	@@ExitText
+		CMP	BL,DS:VwSize.X
+		JB	@@PutChar
+		CMP	DS:VwWrap,0
+		JZ	@@Overflow
+		CMP	AL,' '
+		JE	@@GetChar
+		CMP	AL,9
+		JE	@@GetChar
+		JMP	@@Overflow
+  @@PutChar:	ADD	BX,BX
+		PUSH	DS
+		MOV	DS,ES:ScreenBuf
+		MOV	DS:[DI+BX],AL
+		POP	DS
+		CMP	CX,PatStart
+		JB	@@GetChar
+		CMP	CX,PatEnd
+		JA	@@GetChar
+		CMP	DS:VwSrTextHex,0
+		JNZ	@@GetChar
+		MOV	AH,Cursr_C
+		CALL	Color
+		PUSH	DS
+		MOV	DS,ES:ScreenBuf
+		MOV	DS:[DI+BX],AX
+		POP	DS
+		JMP	@@GetChar
+  @@Overflow:	MOV	CX,DS:VwColText
+		JMP	@@RightArrow
+  @@ExitText:	MOV	CX,DS:VwColText
+		JMP	@@LeftArrow
+  @@HexMode:	MOV	BX,1			; Hex view
+		MOV	CX,DS:VwOffset.Lo
+		MOV	DX,DS:VwOffset.Hi
+		ADD	CX,SI
+		ADC	DX,0
+		MOV	AL,DH
+		CALL	ViewHexByte
+		MOV	AL,DL
+		CALL	ViewHexByte
+		MOV	AL,CH
+		CALL	ViewHexByte
+		MOV	AL,CL
+		CALL	ViewHexByte
+		ADD	SI,OFFSET VwBuffer	; Bytes
+		INC	BX
+		INC	BX
+		XOR	CX,CX
+		MOV	AX,DS:VwHexSize
+		MOV	DX,AX
+		ADD	DX,AX
+		ADD	DX,AX
+		DEC	AX
+		SHR	AX,1
+		SHR	AX,1
+		ADD	DX,AX
+		ADD	DX,12
+		MOV	AH,Cursr_C
+		CALL	Color
+  @@GetByte:	CMP	SI,Limit
+		JAE	@@ExitHex
+		LODSB
+		CALL	ViewHexByte
+		INC	BX
+		PUSH	BX
+		PUSH	AX
+		CMP	DS:VwTbl.Translate,OFFSET TransDBCS
+		JNE	@@DecodeHex
+		MOV	BX,SI
+		SUB	BX,OFFSET VwBuffer
+		ADD	BX,DS:VwOffset.Lo
+		PUSH	BX
+		ADD	BL,DS:VwShift
+		AND	BL,1
+		POP	BX
+		JZ	@@Point
+		MOV	AH,0
+		CMP	BX,DS:VwLoaded
+		JAE	@@DecodeHex
+		MOV	AH,DS:[SI]
+  @@DecodeHex:	MOV	BX,OFFSET VwTbl
+		CALL	DS:VwTbl.Translate
+		CMP	AL,0
+		JNE	@@WriteByte
+  @@Point:	MOV	AL,'.'
+  @@WriteByte:	POP	BX
+		MOV	AH,BH
+		POP	BX
+		XCHG	BX,DX
+		CALL	ViewOutChar
+		XCHG	BX,DX
+		CMP	SI,PatStart
+		JB	@@ColSpace
+		CMP	SI,PatEnd
+		JA	@@ColSpace
+		PUSH	BX
+		CMP	DS:VwSrTextHex,0
+		JNZ	@@HexPat
+		MOV	BX,DX
+		JMP	@@TextPat
+  @@HexPat:	DEC	BX
+		DEC	BX
+		CALL	ViewOutColor
+		DEC	BX
+		CALL	ViewOutColor
+		CMP	SI,PatStart
+		JE	@@ExitHexPat
+		JCXZ	@@ExitHexPat
+		DEC	BX
+		CALL	ViewOutColor
+  @@TextPat:	DEC	BX
+		CALL	ViewOutColor
+  @@ExitHexPat:	POP	BX
+  @@ColSpace:	INC	CX
+		TEST	CL,3
+		JNE	@@GetByte
+		INC	BX
+		JMP	@@GetByte
+  @@ExitHex:	MOV	CX,DS:VwColHex
+		SUB	DX,CX
+		JB	@@LeftArrow
+		MOV	AL,DS:VwSize.X
+		MOV	AH,0
+		CMP	DX,AX
+		JBE	@@LeftArrow
+  @@RightArrow:	MOV	BL,DS:VwSize.X		; Arrows
+		MOV	BH,0
+		ADD	BX,BX
+		MOV	AH,Arrow_C
+		CALL	Color
+		MOV	AL,ES:Scrolls[1]
+		PUSH	DS
+		MOV	DS,ES:ScreenBuf
+		MOV	DS:[DI+BX-2],AX
+		POP	DS
+  @@LeftArrow:	JCXZ	@@Exit
+		MOV	AH,Arrow_C
+		CALL	Color
+		MOV	AL,ES:Scrolls[0]
+		PUSH	DS
+		MOV	DS,ES:ScreenBuf
+		MOV	DS:[DI],AX
+		POP	DS
+  @@Exit:	RET
+ViewPutLine	ENDP
+
+;---------------------------------------------------------------
+;	Write hex byte
+;		ES:DI - screen buffer
+;		   AL - byte
+;		   BX - offset
+;	Return:	   BX - offset
+;---------------------------------------------------------------
+ViewHexByte	PROC	NEAR
+		USES	AX
+		CALL	HexByt
+		CALL	ViewOutChar
+		MOV	AL,AH
+		CALL	ViewOutChar
+		RET
+ViewHexByte	ENDP
+
+;---------------------------------------------------------------
+;	Output character
+;		ES:DI - screen buffer
+;		   AL - character
+;		   BX - offset
+;	Return:	   BX - offset
+;---------------------------------------------------------------
+ViewOutChar	PROC	NEAR
+		USES	DS
+		PUSH	BX
+		SUB	BX,DS:VwColHex
+		JBE	@@Exit
+		OR	BH,BH
+		JNE	@@Exit
+		CMP	BL,DS:VwSize.X
+		JAE	@@Exit
+		ADD	BX,BX
+		MOV	DS,ES:ScreenBuf
+		MOV	DS:[DI+BX],AL
+  @@Exit:	POP	BX
+		INC	BX
+		RET
+ViewOutChar	ENDP
+
+;---------------------------------------------------------------
+;	Output color
+;		ES:DI - screen buffer
+;		   AH - color
+;		   BX - offset
+;---------------------------------------------------------------
+ViewOutColor	PROC	NEAR
+		USES	DS
+		PUSH	BX
+		SUB	BX,DS:VwColHex
+		JBE	@@Exit
+		OR	BH,BH
+		JNE	@@Exit
+		CMP	BL,DS:VwSize.X
+		JAE	@@Exit
+		ADD	BX,BX
+		MOV	DS,ES:ScreenBuf
+		MOV	DS:[DI+BX+1],AH
+  @@Exit:	POP	BX
+		RET
+ViewOutColor	ENDP
+
+;---------------------------------------------------------------
+;	Read file from offset
+;		   CX - length
+;		   BX - handle
+;		DS:DX - buffer
+;		DI SI - offset in file
+;	Return:	   CY - error, AX - error code
+;---------------------------------------------------------------
+ViewFileRead	PROC	NEAR
+		USES	BX,DX,BP
+		PUSH	ES
+		PUSH	DI
+		PUSH	CX
+		PUSH	DS
+		POP	ES
+		MOV	DI,DX
+		MOV	AL,0
+		REP	STOSB
+		POP	CX
+		POP	DI
+		POP	ES
+		MOV	BP,DX
+		PUSH	BX
+		CMP	BX,0FFFEh
+		JB	@@Seek
+		PUSH	DS
+		MOV	DS,ES:ViewSeg
+		MOV	DX,OFFSET ViewName1
+		JNE	@@Open
+		PUSH	ES
+		POP	DS
+		MOV	DX,OFFSET DirInfoFile
+		MOV	AX,DS:DirInfoNumb
+		CMP	AX,0FFFFh
+		JE	@@Open
+		PUSH	DI
+		PUSH	SI
+		MOV	SI,OFFSET VcTempArc_S
+		MOV	DI,OFFSET TmpBuf
+		PUSH	DI
+		CALL	MakePathName
+		CALL	AddFile
+		MOV	SI,DX
+		CALL	MvzLine
+		POP	DX
+		POP	SI
+		POP	DI
+  @@Open:	MOV	AL,40h
+		CALL	OpenFil
+		POP	DS
+		JC	@@OpenErr
+		MOV	BX,AX
+  @@Seek:	PUSH	CX
+		MOV	DX,SI
+		MOV	CX,DI
+		MOV	AX,4200h
+		CALL	Intr21
+		POP	CX
+		JC	@@Close
+		XOR	AX,SI
+		XOR	DX,DI
+		OR	DX,AX
+		XOR	AX,AX
+		CMP	AX,DX
+		JB	@@Close
+		MOV	DX,BP
+		MOV	AH,3Fh
+		CALL	Intr21
+  @@Close:	POP	DX
+		PUSHF
+		PUSH	AX
+		CMP	DX,0FFFEh
+		JB	@@Exit
+		MOV	AH,3Eh
+		CALL	Intr21
+		JNC	@@Exit
+		POP	DX
+  @@OpenErr:	POP	DX
+		PUSHF
+		PUSH	AX
+  @@Exit:	POP	AX
+		POPF
+		RET
+ViewFileRead	ENDP
+
+;---------------------------------------------------------------
+;	Read more data in buffer
+;	Return:	   NC - no data loaded
+;---------------------------------------------------------------
+ViewReadMore	PROC	NEAR
+		USES	AX,BX,CX,DX,SI,DI
+		MOV	DX,DS:VwSpace
+		MOV	AX,DS:VwLen.Lo
+		MOV	BX,DS:VwLen.Hi
+		SUB	AX,DS:VwOffset.Lo
+		SBB	BX,DS:VwOffset.Hi
+		JNE	@@SetSize
+		CMP	DX,AX
+		JBE	@@SetSize
+		MOV	DX,AX
+  @@SetSize:	MOV	CX,DX
+		XCHG	DX,DS:VwLoaded
+		SUB	CX,DX
+		JE	@@Exit
+		MOV	SI,DS:VwOffset.Lo
+		MOV	DI,DS:VwOffset.Hi
+		ADD	SI,DX
+		ADC	DI,0
+		ADD	DX,OFFSET VwBuffer
+		MOV	BX,DS:VwHandle
+		CALL	ViewFileRead
+		STC
+  @@Exit:	RET
+ViewReadMore	ENDP
+
+;---------------------------------------------------------------
+;	Read next part
+;---------------------------------------------------------------
+ViewReadNext	PROC	NEAR
+		USES	AX
+		MOV	AX,DS:VwSpace
+		SHR	AX,1
+		CALL	ViewReadNext1
+		RET
+ViewReadNext	ENDP
+
+ViewReadNext1	PROC	NEAR
+		USES	CX,SI,DI
+		MOV	SI,DS:VwLen.Lo
+		MOV	DI,DS:VwLen.Hi
+		SUB	SI,DS:VwOffset.Lo
+		SBB	DI,DS:VwOffset.Hi
+		SUB	SI,DS:VwSpace
+		SBB	DI,0
+		JNE	@@SetOffset
+		CMP	AX,SI
+		JBE	@@SetOffset
+		MOV	AX,SI
+  @@SetOffset:	ADD	DS:VwOffset.Lo,AX
+		ADC	DS:VwOffset.Hi,0
+		SUB	DS:VwFirst,AX
+		MOV	CX,DS:VwLoaded
+		SUB	CX,AX
+		JAE	@@Move
+		XOR	CX,CX
+  @@Move:	MOV	DS:VwLoaded,CX
+		OR	AX,AX
+		JE	@@Read
+		MOV	DI,OFFSET VwBuffer
+		MOV	SI,AX
+		ADD	SI,DI
+		PUSH	ES
+		PUSH	DS
+		POP	ES
+		REP	MOVSB
+		POP	ES
+  @@Read:	CALL	ViewReadMore
+		RET
+ViewReadNext1	ENDP
+
+;---------------------------------------------------------------
+;	Read previous part
+;---------------------------------------------------------------
+ViewReadPrev	PROC	NEAR
+		USES	AX
+		MOV	AX,DS:VwSpace
+		SHR	AX,1
+		CALL	ViewReadPrev1
+		RET
+ViewReadPrev	ENDP
+
+ViewReadPrev1	PROC	NEAR
+		USES	BX,CX,DX,SI,DI
+		MOV	DX,AX
+		CMP	DS:VwOffset.Hi,0
+		JNE	@@SetOffset
+		MOV	AX,DS:VwOffset.Lo
+		CMP	DX,AX
+		JBE	@@SetOffset
+		MOV	DX,AX
+  @@SetOffset:	SUB	DS:VwOffset.Lo,DX
+		SBB	DS:VwOffset.Hi,0
+		ADD	DS:VwFirst,DX
+		MOV	CX,DS:VwSpace
+		MOV	AX,DS:VwLoaded
+		ADD	AX,DX
+		JC	@@SetSize
+		CMP	AX,CX
+		JAE	@@SetSize
+		MOV	CX,AX
+  @@SetSize:	MOV	DS:VwLoaded,CX
+		MOV	DI,CX
+		SUB	CX,DX
+		ADD	DI,OFFSET VwBuffer-1
+		MOV	SI,DI
+		SUB	SI,DX
+		PUSH	ES
+		PUSH	DS
+		POP	ES
+		STD
+		REP	MOVSB
+		CLD
+		POP	ES
+		MOV	CX,DX
+		MOV	SI,DS:VwOffset.Lo
+		MOV	DI,DS:VwOffset.Hi
+		MOV	DX,OFFSET VwBuffer
+		MOV	BX,DS:VwHandle
+		CALL	ViewFileRead
+		RET
+ViewReadPrev1	ENDP
+
+;---------------------------------------------------------------
+;	Scroll screen up / down
+;		   AH - 6-down, 7-up
+;---------------------------------------------------------------
+ViewScroll	PROC	NEAR
+		USES	AX,BX,CX,DX,SI,DI
+		MOV	CL,DS:VwSize.Y
+		MOV	CH,0
+		DEC	CX
+		JCXZ	@@Exit
+		MOV	DL,ES:Columns
+		MOV	DH,0
+		ADD	DX,DX
+		CMP	AH,6
+		JE	@@Offset
+		NEG	DX
+  @@Offset:	PUSH	ES
+		PUSH	DS
+		PUSH	AX
+		MOV	AL,DS:VwSize.X
+		CALL	BasAdr
+		PUSH	ES
+		POP	DS
+		MOV	SI,DI
+		ADD	SI,DX
+  @@MoveLine:	PUSH	DI
+		PUSH	SI
+		PUSH	CX
+		MOV	CL,AL
+		REP	MOVSW
+		POP	CX
+		POP	SI
+		POP	DI
+		ADD	SI,DX
+		ADD	DI,DX
+		LOOP	@@MoveLine
+		MOV	AH,Back_C
+		CALL	Color
+		MOV	BH,AH
+		POP	AX
+		POP	DS
+		POP	ES
+		MOV	CX,DS:VwBase
+		MOV	DX,DS:VwSize
+		ADD	DX,CX
+		SUB	DX,101h
+		MOV	AL,1
+		CALL	Int10m
+  @@Exit:	RET
+ViewScroll	ENDP
+
+;---------------------------------------------------------------
+;	Start searching
+;		   AL - text / hex search
+;		CS:DX - pointers table for DialBox
+;---------------------------------------------------------------
+StartSearch	PROC	NEAR
+		PUSH	DS
+		PUSH	ES
+		POP	DS
+		MOV	BX,500h
+		MOV	BP,OFFSET SearchFor_P
+		CALL	DialBox
+		CALL	Window
+		POP	DS
+		MOV	SI,OFFSET VwTbl
+		CALL	PrepareSearch
+		RET
+StartSearch	ENDP
 

@@ -1,11 +1,15 @@
-;-------------------------------------------------------
-;		Version :	16.10.1999
-;-------------------------------------------------------
+;---------------------------------------------------------------
+;		Internal Editor
+;
+;		Version:	13.07.1998
+;---------------------------------------------------------------
 
+COMMENT	|
 EditBuf	EQU	MenuBuf			; Edit line buffer
 UndoBuf	EQU	ErrBuf			; Undo buffer
 LenEdit	EQU	LenMenu			; Length of edit buffer
 	; The length of undo buffer must be greate then edit buffer
+|
 
 EdData	STRUC
 	DB	TmpBuf+100 DUP(?)
@@ -25,14 +29,14 @@ EdUndo	DW	?			; Length of line in undo buffer
 	DB	77 DUP(?)
 EdWrite	DB	?			; File was written
 EdSpace	DW	?			; Edit buffer size in paragraphs
-	DB	?
+ViewEdit DB	?			; View / Edit
 EdStat	DB	?			; Status line
 EdHexAs	DB	?			; Hex / ASCII field in HEX mode
 EdHxCur	DB	?			; Cursor points 1 or 2 digit in HEX
 EdLen	DD	?			; Size of file in edit buffer
 EdCol	DW	?			; Cursor position
 EdLine	DW	?			; Cursor line
-	DW	?
+EdKeyBar DW	?			; Key bar and Clock status
 EdTxHex	DB	?			; Text / Hex mode
 EdChng	DB	?			; File was changed
 	DD	?
@@ -42,9 +46,9 @@ EdLin0	DW	?			; First line displayed on the screen
 EdBase	DW	?			; The base of the edit window
 EdSize	DW	?			; The size of the edit window
 EdFirst	DD	?			; Offset of first line on the screen
-EdShape	DW	?			; Original cursor shape
 EdData	ENDS
 
+COMMENT	|
 	.CONST
 Line_S	DB	"Line",0
 FrBuf_S	DB	"Free",0
@@ -57,7 +61,7 @@ SvCn2_S	DB	"Save",0FFh,3,"Don't save",0FFh,3,"Continue editing",0
 SavAs_S	DB	"Save this file as",0FFh,LenStr-17,0
 SavFi_S	DB	"Saving the file",0
 SavEr_S	DB	"There was an error writing the file",0
-EdtH_S	DB	"³  !.!  Filename with extension",0
+EdtH_S	DB	"³  !.!  Filenane with extension",0
 	DB	"³  !:",0FFh,3,"Drive letter",0
 	DB	"³  !\",0FFh,3,"Path name",0
 	DB	"³  !!",0FFh,3,"!",0
@@ -83,21 +87,13 @@ EdtH_P	DB	HlpMn_C
 Edit_T	DW	0009h, T03_00		; Tab
 	DW	0011h, T04_00		; ^Q
 	DW	4B00h, T05_00		; Left
-	DW	0013h, T05_00		; ^S
 	DW	4D00h, T06_00		; Right
-	DW	0004h, T06_00		; ^D
 	DW	7300h, T07_00		; ^Left
-	DW	0001h, T07_00		; ^A
 	DW	7400h, T08_00		; ^Right
-	DW	0006h, T08_00		; ^F
 	DW	4800h, T09_00		; Up
-	DW	0005h, T09_00		; ^E
 	DW	5000h, T10_00		; Down
-	DW	0018h, T10_00		; ^X
 	DW	4900h, T11_00		; PgUp
-	DW	0012h, T11_00		; ^R
 	DW	5100h, T12_00		; PgDn
-	DW	0003h, T12_00		; ^C
 	DW	4700h, T13_00		; Home
 	DW	4F00h, T14_00		; End
 	DW	8400h, T15_00		; ^PgUp
@@ -105,10 +101,8 @@ Edit_T	DW	0009h, T03_00		; Tab
 	DW	7700h, T15_00		; ^Home
 	DW	7500h, T16_00		; ^End
 	DW	5300h, T20_00		; Del
-	DW	0007h, T20_00		; ^G
-	DW	0008h, T21_00		; BackSpace
+	DW	0E08h, T21_00		; BackSpace
 	DW	007Fh, T22_00		; ^BS
-	DW	0017h, T22_00		; ^W
 	DW	0014h, T23_00		; ^T
 	DW	000Bh, T24_00		; ^K
 	DW	0019h, T25_00		; ^Y
@@ -125,7 +119,7 @@ Edit_T	DW	0009h, T03_00		; Tab
 SavFi_P	DB	Box_C, 0, 0, 0
 	DB	3, 1
 	DW	WinBuf
-	DW	ViewFil
+	DW	SourceFile
 	DB	7, 64
 	DW	EdFl_S
 	DW	SavFi_S
@@ -136,8 +130,8 @@ SavAs_P	DB	Box_C, BoxCu_C, 0, 0
 	DW	EdFl_S
 	DW	SavAs_S
 	DW	Empty_S
-SavAs_B	BOXHD	< SavAs_P, 528h, 0, 1, 0FFh, 0, 0 >
-	BOXMN	< 1, 0,0,0,0, 305h, ViewFil, 200h+LenStr >
+SavAs_B	BOXHD	< SavAs_P, 528h, 0, Dialog_K, Def_M, Default_H, 0 >
+	BOXMN	< 1, 0,0,0,0, 305h, SourceFile, 80h+LenStr >
 	DB	0
 SavCn_P	DB	Err_C, ErInv_C, ErInv_C, 0
 	DB	3, 0
@@ -145,43 +139,43 @@ SavCn_P	DB	Err_C, ErInv_C, ErInv_C, 0
 	DW	EdFl_S
 	DW	SvCn1_S
 	DW	SvCn2_S
-SavCn_B	BOXHD	< SavCn_P, 528h, 0, 1, 0FFh, 0, 1 >
+SavCn_B	BOXHD	< SavCn_P, 528h, 0, Dialog_K, Def_M, Default_H, 1 >
 	BOXMN	< 4, 0,0,0,0, 315h, TmpErr, SavCn_D >
 	DB	0
 BigFi_P	DB	Err_C, ErInv_C, ErInv_C, 0
 	DB	4, 1
 	DW	ErrBuf
-	DW	ViewFil
+	DW	SourceFile
 	DB	7, 64-9
 	DW	EdFl_S
 	DW	BgFi1_S
 	DW	BgFi2_S
 	DW	BgFi3_S
-BigFi_B	BOXHD	< BigFi_P, 928h, 0, 1, 0FFh, 0, 0 >
+BigFi_B	BOXHD	< BigFi_P, 928h, 0, Dialog_K, Def_M, Default_H, 0 >
 	BOXMN	< 4 ,0,0,0,0, 420h, TmpErr, BigFi_D >
 	DB	0
 NewFi_P	DB	Err_C, ErInv_C, ErInv_C, 0
 	DB	4, 1
 	DW	ErrBuf
-	DW	ViewFil
+	DW	SourceFile
 	DB	7, 64
 	DW	EdFl_S
 	DW	NoFnd_S
 	DW	Var_S
 	DW	NewFi_S
-NewFi_B	BOXHD	< NewFi_P, 928h, 0, 1, 0FFh, 0, 0 >
+NewFi_B	BOXHD	< NewFi_P, 928h, 0, Dialog_K, Def_M, Default_H, 0 >
 	BOXMN	< 4 ,0,0,0,0, 41Eh, TmpErr, NewFi_D >
 	DB	0
 SavEr_P	DB	Err_C, ErInv_C, ErInv_C, 0
 	DB	4, 1
 	DW	WinBuf+2000
-	DW	ViewFil
+	DW	SourceFile
 	DB	7, 64
 	DW	EdFl_S
 	DW	SavEr_S
 	DW	Var_S
 	DW	Ok_S
-SavEr_B	BOXHD	< SavEr_P, 928h, 0, 1, 0FFh, 0, 2 >
+SavEr_B	BOXHD	< SavEr_P, 928h, 0, Dialog_K, Def_M, Default_H, 2 >
 	BOXMN	< 4, 0,0,0,0, 426h, TmpErr, OkMn_D >
 	DB	0
 SavCn_D	DB	 6, 0
@@ -194,9 +188,83 @@ BigFi_D	DB	 6, 0
 NewFi_D	DB	10, 0
 	DB	 8,11
 	DB	 0
+|
 
-	.CODE
-T00_00:	MOV	BP,BX
+		.CODE
+T00_00:		MOV	AL,Fls_M
+T00_01:		MOV	BX,100h
+		MOV	DL,ES:Columns
+		MOV	DH,ES:Lines
+		SUB	DH,2
+T00_02:		PUSH	ES
+		POP	DS
+		MOV	DS:EdBase,BX
+		MOV	DS:EdSize,DX
+		MOV	DS:ViewEdit,1
+		MOV	DS:MouseWin,0
+		MOV	DS:MouseCmd,0
+		CALL	PutMnu
+		MOV	DX,OFFSET ReadEdit_T
+		MOV	BX,500h
+		MOV	BP,OFFSET ReadFile_P
+		CALL	DialBox
+		CALL	Window
+		MOV	DX,OFFSET SourceFile
+		CMP	DS:ArcPathName,0
+		JE	T00_04
+		MOV	DX,OFFSET TmpBuf
+		MOV	SI,OFFSET TempDir
+		MOV	DI,DX
+		CALL	MvzLine
+		MOV	SI,OFFSET SourceFile
+		CALL	CutPath
+		CALL	MvzLine
+T00_04:		CALL	ChgDisk
+		JC	T00_06
+	JMP	T99_99
+		MOV	AL,40h
+		CALL	OpenFil
+		JNC	T00_07
+		CMP	AX,53h
+		JE	T00_06
+		MOV	DX,OFFSET ReadView_T
+		CMP	DS:ViewEdit,0
+		JZ	T00_05
+		CMP	AX,2
+		MOV	AX,0FFFFh
+		JE	T00_07
+T99_99:
+		MOV	DX,OFFSET ReadEdit_T
+T00_05:		MOV	BP,OFFSET FndEr_B
+		CALL	Dialog
+T00_06:		CALL	ResWin
+		CALL	Window
+	JMP	Panels00
+		JMP	Func04
+T00_07:		CALL	TstBrk
+		JC	T00_06
+		MOV	BX,AX
+		CMP	BX,0FFFFh
+		JE	T00_08
+		XOR	CX,CX
+		XOR	DX,DX
+		MOV	AX,4202h
+		CALL	Intr21
+		JNC	T00_09
+T00_08:		XOR	DX,DX
+		XOR	AX,AX
+T00_09:		MOV	DS:EdLen.Lo,AX
+		MOV	DS:EdLen.Hi,DX
+		XOR	CX,CX
+		XOR	DX,DX
+		MOV	AX,4200h
+		CALL	Intr21
+		MOV	AL,DS:Clock
+		MOV	AH,DS:KeyBar
+		MOV	DS:EdKeyBar,AX
+
+COMMENT	|
+T99_00:	MOV	BP,BX
 	MOV	DI,AX
 	MOV	AX,ES
 	ADD	AX,DS:FreMem2
@@ -209,17 +277,17 @@ T00_00:	MOV	BP,BX
 	SHL	AX,CL
 	SHR	DI,CL
 	CMP	DI,DS:EdLen.Hi
-	JB	T00_01
-	JA	T00_03
+	JB	T99_01
+	JA	T99_03
 	CMP	AX,DS:EdLen.Lo
-	JA	T00_03
-T00_01:	PUSH	BP			; File too large
+	JA	T99_03
+T99_01:	PUSH	BP			; File too large
 	MOV	BP,OFFSET BigFi_B
 	CALL	Dialog
 	POP	BP
-	JE	T00_02
+	JE	T99_02
 	JMP	T00_10
-T00_02:	PUSH	CS
+T99_02:	PUSH	CS
 	POP	DS
 	INC	BH
 	MOV	BL,37
@@ -231,7 +299,7 @@ T00_02:	PUSH	CS
 	CALL	Window
 	MOV	BX,BP
 	JMP	V00_10
-T00_03:	MOV	SI,OFFSET ViewFil	; Extension or menu file ?
+T99_03:	MOV	SI,OFFSET SourceFile	; Extension or menu file ?
 	CALL	CutPath
 	MOV	DI,OFFSET TmpBuf
 	MOV	CX,13
@@ -248,50 +316,50 @@ T00_03:	MOV	SI,OFFSET ViewFil	; Extension or menu file ?
 	MOV	AX,0A01h
 	MOV	SI,OFFSET Menu_F
 	CALL	T64_00
-	JE	T00_04
+	JE	T99_04
 	MOV	AL,2
 	MOV	SI,OFFSET Ext_F
 	CALL	T64_00
-	JE	T00_04
+	JE	T99_04
 	MOV	SI,OFFSET ViewE_F
 	CALL	T64_00
-	JE	T00_04
+	JE	T99_04
 	MOV	SI,OFFSET EditE_F
 	CALL	T64_00
-	JE	T00_04
+	JE	T99_04
 	XOR	AX,AX
-T00_04:	PUSH	ES
+T99_04:	PUSH	ES
 	POP	DS
 	MOV	DS:EdHelp,AL
 	SUB	DS:EdSize.Y,AH
 	CMP	BP,0FFFFh		; New file ?
-	JNE	T00_06
+	JNE	T99_06
 	MOV	AL,DS:Lines
 	SUB	AL,2
 	CMP	AL,DS:EdSize.Y
-	JA	T00_05
+	JA	T99_05
 	MOV	BP,OFFSET NewFi_B
 	CALL	Dialog
 	JNE	T00_10
-T00_05:	JMP	T00_13
-T00_06:	PUSH	DX			; Read file
+T99_05:	JMP	T00_13
+T99_06:	PUSH	DX			; Read file
 	PUSH	BX
 	MOV	BX,BP
 	MOV	SI,DS:EdLen.Lo
 	MOV	DI,DS:EdLen.Hi
 	MOV	DS,DS:ViewSeg
-T00_07:	MOV	CX,0FF00h
+T99_07:	MOV	CX,0FF00h
 	OR	DI,DI
-	JNE	T00_08
+	JNE	T99_08
 	CMP	SI,CX
-	JAE	T00_08
+	JAE	T99_08
 	MOV	CX,SI
-T00_08:	XOR	DX,DX
+T99_08:	XOR	DX,DX
 	MOV	AH,3Fh
 	CALL	Intr21
-	JC	T00_09
+	JC	T99_09
 	CALL	TstBrk
-	JC	T00_09
+	JC	T99_09
 	CMP	AX,CX
 	JNE	T00_11
 	MOV	AX,DS
@@ -301,9 +369,9 @@ T00_08:	XOR	DX,DX
 	SBB	DI,0
 	MOV	AX,SI
 	OR	AX,DI
-	JNE	T00_07
+	JNE	T99_07
 	JMP	T00_12
-T00_09:	POP	BX
+T99_09:	POP	BX
 	POP	DX
 T00_10:	MOV	SI,OFFSET WinBuf
 	CALL	ResWin
@@ -419,10 +487,8 @@ T00_16:	XOR	AX,AX			; Init vars
 	MOV	DS:Clock,AL
 	MOV	DS:KeyBar,1
 	MOV	DS:EdScrn,1
-	MOV	DS:HlpPage,5
+	MOV	DS:HlpPage,EditKeys_H
 	CALL	T50_00
-	CALL	ChgCur
-	MOV	DS:EdShape,CX
 
 T00_20:	CALL	T57_02			; Screen
 	PUSH	ES
@@ -589,15 +655,16 @@ T00_45:	CMP	ES:EdTxHex,0
 	SBB	DX,0
 	JB	T00_48
 	CALL	T61_00
-	PUSH	AX
-	CALL	IsCrLfS
-	POP	AX
-	JMP	T00_47
+	CMP	WORD PTR DS:[SI],0A0Dh
+	JE	T00_47
+	CMP	WORD PTR DS:[SI],0D0Ah
+	JE	T00_47
+	JMP	T00_48
 T00_46:	CMP	ES:EdTxHex,0
 	JZ	T00_48
 	TEST	SI,0Fh
-T00_47:	JNE	T00_48
-	XOR	BP,BP
+	JNE	T00_48
+T00_47:	XOR	BP,BP
 	CALL	T72_00
 T00_48:	PUSH	ES
 	POP	DS
@@ -704,6 +771,7 @@ T00_61:	MOV	BX,DS:EdLine
 	CALL	Cursor
 
 T00_70:	CALL	GetMous			; Mouse
+	TEST	AL,7
 	JNZ	T00_71
 	MOV	DS:WinMous,0
 	JMP	T00_80
@@ -783,10 +851,10 @@ T00_77:	MOV	DS:EdCol1,AX
 T00_78:	JMP	T10_02
 
 T00_80:	MOV	CL,0			; Input
-	MOV	AL,10
+	MOV	AL,Edit_K
 	CMP	DS:EdStat,CL
 	JZ	T00_81
-	MOV	AL,6
+	INC	AX
 	CMP	DS:EdTxHex,CL
 	JNZ	T00_81
 	INC	AX
@@ -1452,7 +1520,9 @@ T26_00:	CMP	DS:EdTxHex,0		; ^U
 	JB	T26_01
 	MOV	BX,CX
 	MOV	AX,WORD PTR DS:UndoBuf[BX-2]
-	CALL	IsCrLf
+	CMP	AX,0D0Ah
+	JE	T26_04
+	CMP	AX,0A0Dh
 	JE	T26_04
 T26_01:	MOV	AX,LenEdit+1
 	SUB	AX,CX
@@ -1653,11 +1723,11 @@ T35_00:	CMP	DS:EdChng,0		; F10, Esc - quit
 	JA	T35_03
 T35_01:	CALL	T80_00			; Shift F10 - save & quit
 	JC	T35_03
-T35_02:	MOV	CX,DS:EdShape
-	MOV	AH,1
-	INT	10h
-	MOV	CL,DS:EdWrite
-	JMP	V13_01
+T35_02:	MOV	CL,DS:EdWrite
+		MOV	AX,ES:EdKeyBar
+		MOV	ES:Clock,AL
+		MOV	ES:KeyBar,AH
+		JMP	F34_60
 T35_03:	JMP	T00_20
 
 T50_00	PROC	NEAR			; Read string in buffer
@@ -1693,9 +1763,12 @@ T50_00	PROC	NEAR			; Read string in buffer
 	SUB	DI,AX
 	CMP	DI,2
 	JB	T50_04
-	CALL	IsCrLf0
+	MOV	AX,DS:[SI-2]
+	CMP	AX,0A0Dh
+	JE	T50_01
+	CMP	AX,0D0Ah
 	JNE	T50_02
-	DEC	DI
+T50_01:	DEC	DI
 	DEC	DI
 T50_02:	CMP	DI,CX
 	JBE	T50_04
@@ -1879,57 +1952,53 @@ T51_41:	PUSH	DS
 T51_00	ENDP
 
 T53_00	PROC	NEAR			; Find next line
+	PUSH	BP
 	PUSH	DX
+	PUSH	CX
 	PUSH	BX
 	PUSH	AX
-	PUSH	DS
-	PUSH	SI
+	MOV	BP,SI
+	MOV	CX,DS
 	INC	DI
-	JE	T53_07
+	JE	T53_04
 	CALL	T63_00
-	JC	T53_07
+	JC	T53_04
 	CMP	ES:EdTxHex,0
-	JZ	T53_03
+	JZ	T53_02
 	CALL	T53_10
 	JNC	T53_01
 	CALL	T60_00
 	CALL	T61_00
 	CALL	T53_10
 T53_01:	TEST	SI,0Fh
-	JNE	T53_07
-T53_02:	POP	AX
-	POP	AX
-	JMP	T53_08
-T53_03:	CALL	T60_00
-	PUSH	DX
-	PUSH	BX
-T53_04:	CALL	T53_10
-	JNC	T53_05
+	JE	T53_05
+	JMP	T53_04
+T53_02:	CALL	T53_10
+	JNC	T53_03
 	CALL	T60_00
 	CALL	T61_00
 	CALL	T53_10
-	JNC	T53_05
+	JNC	T53_03
 	MOV	AX,DS
 	ADD	AX,0FF0h
 	MOV	DS,AX
-	JMP	T53_04
-T53_05:	CALL	T60_00
-	POP	AX
-	SUB	BX,AX
-	POP	AX
-	SBB	DX,AX
-	JNE	T53_06
-	CMP	BX,1
-	JBE	T53_07
-T53_06:	CALL	IsCrLf0
-	JE	T53_02
-T53_07:	POP	SI
-	POP	DS
+	JMP	T53_02
+T53_03:	CMP	SI,2
+	JB	T53_04
+	MOV	AX,DS:[SI-2]
+	CMP	AX,0D0Ah
+	JE	T53_05
+	CMP	AX,0A0Dh
+	JE	T53_05
+T53_04:	MOV	SI,BP
+	MOV	DS,CX
 	DEC	DI
 	STC
-T53_08:	POP	AX
+T53_05:	POP	AX
 	POP	BX
+	POP	CX
 	POP	DX
+	POP	BP
 	RET
 T53_00	ENDP
 
@@ -1970,7 +2039,9 @@ T53_12:	CMP	SI,CX
 	LODSW
 	CMP	SI,CX
 	JA	T53_13
-	CALL	IsCrLf
+	CMP	AX,0A0Dh
+	JE	T53_16
+	CMP	AX,0D0Ah
 	JE	T53_16
 T53_13:	DEC	SI
 	JMP	T53_12
@@ -1988,7 +2059,6 @@ T53_16:	POP	AX
 T53_10	ENDP
 
 T54_00	PROC	NEAR			; Find previous line
-	PUSH	BP
 	PUSH	DX
 	PUSH	CX
 	PUSH	BX
@@ -1996,25 +2066,22 @@ T54_00	PROC	NEAR			; Find previous line
 	MOV	BX,SI
 	MOV	DX,DS
 	OR	DI,DI
-	JE	T54_15
+	JE	T54_10
 	MOV	AX,DS
 	CMP	ES:EdTxHex,0
 	JZ	T54_01
 	CMP	AX,ES:ViewSeg
-	JBE	T54_15
+	JBE	T54_10
 	DEC	AX
 	MOV	DS,AX
-	JMP	T54_14
+	JMP	T54_09
 T54_01:	CMP	AX,ES:ViewSeg
 	JA	T54_02
 	OR	SI,SI
-	JE	T54_15
-T54_02:	XOR	BP,BP
-	CALL	T60_00
-	PUSH	BX
-	SUB	SI,2
-	JA	T54_08
-	JMP	T54_09
+	JE	T54_10
+T54_02:	SUB	SI,2
+	JA	T54_06
+	JMP	T54_07
 T54_03:	CMP	AX,800h
 	JBE	T54_04
 	MOV	AX,800h
@@ -2025,57 +2092,28 @@ T54_04:	MOV	CX,DS
 	SHL	AX,CL
 	ADD	SI,AX
 T54_05:	MOV	AX,DS:[SI-2]
-	OR	BP,BP
-	JNE	T54_06
-	CALL	IsCrLf
-	JNE	T54_07
-	INC	BP
-	MOV	BX,AX
-	JMP	T54_07
-T54_06:	XCHG	BL,BH
-	CMP	AX,BX
-	JNE	T54_10
-T54_07:	DEC	SI
-T54_08:	CMP	SI,2
+	CMP	AX,0A0Dh
+	JE	T54_08
+	CMP	AX,0D0Ah
+	JE	T54_08
+	DEC	SI
+T54_06:	CMP	SI,2
 	JAE	T54_05
-T54_09:	MOV	AX,DS
+T54_07:	MOV	AX,DS
 	SUB	AX,ES:ViewSeg
 	JA	T54_03
 	XOR	SI,SI
-	DEC	SI
-T54_10:	INC	SI
-	POP	AX
-	MOV	CX,DX
-	CALL	T60_00
-T54_11:	PUSH	DX
-	PUSH	BX
-	PUSH	DI
-	XOR	DI,DI
+T54_08:	CALL	T60_00
 	CALL	T61_00
-	CALL	T53_00
-	CALL	T60_00
-	POP	DI
-	CMP	DX,CX
-	JA	T54_13
-	JB	T54_12
-	CMP	BX,AX
-	JAE	T54_13
-T54_12:	POP	BP
-	POP	BP
+T54_09:	DEC	DI
 	JMP	T54_11
-T54_13:	POP	BX
-	POP	DX
-	CALL	T61_00
-T54_14:	DEC	DI
-	JMP	T54_16
-T54_15:	MOV	SI,BX
+T54_10:	MOV	SI,BX
 	MOV	DS,DX
 	STC
-T54_16:	POP	AX
+T54_11:	POP	AX
 	POP	BX
 	POP	CX
 	POP	DX
-	POP	BP
 	RET
 T54_00	ENDP
 
@@ -2291,7 +2329,9 @@ T72_00	PROC	NEAR			; Output line #AL
 	DEC	BP
 	DEC	BP
 	MOV	AX,DS:[BP]
-	CALL	IsCrLf
+	CMP	AX,0A0Dh
+	JE	T72_01
+	CMP	AX,0D0Ah
 	JE	T72_01
 	INC	BP
 	INC	BP
@@ -2438,7 +2478,7 @@ T73_14:	POP	BX
 T73_10	ENDP
 
 T74_00	PROC	NEAR			; Put file name to status line
-	MOV	SI,OFFSET ViewFil
+	MOV	SI,OFFSET SourceFile
 	MOV	DI,OFFSET TmpBuf
 	MOV	CX,LenStr+1
 	PUSH	DI
@@ -2499,7 +2539,7 @@ T80_00	PROC	NEAR			; Save file
 	PUSH	SI
 	PUSH	DX
 	PUSH	BX
-	MOV	DX,OFFSET ViewFil
+	MOV	DX,OFFSET SourceFile
 	CALL	ChgDisk
 	JC	T80_06
 	MOV	AX,4300h
@@ -2508,12 +2548,11 @@ T80_00	PROC	NEAR			; Save file
 	CMP	AX,2
 	JNE	T80_03
 	XOR	CX,CX
-T80_01:	AND	CX,3Fh
-	OR	CL,20h
+T80_01:	OR	CL,20h
 	MOV	BX,CX
 	TEST	CL,1
 	JZ	T80_02
-	MOV	SI,OFFSET ViewFil
+	MOV	SI,OFFSET SourceFile
 	MOV	DI,OFFSET TmpBuf+130
 	MOV	CX,LenStr+1
 	PUSH	DI
@@ -2537,7 +2576,7 @@ T80_02:	MOV	AH,3Ch
 	JNC	T80_07
 T80_03:	CMP	AX,0FFh
 	JNE	T80_04
-	MOV	DX,OFFSET ViewFil
+	MOV	DX,OFFSET SourceFile
 	MOV	AH,41h
 	CALL	Intr21
 	JNC	T80_05
@@ -2602,12 +2641,10 @@ T80_11:	PUSH	ES
 	INC	CX
 	JCXZ	T80_13
 	DEC	CX
-	MOV	DX,OFFSET ViewFil
+	MOV	DX,OFFSET SourceFile
 	MOV	AX,4301h
 	CALL	Intr21
 	JNC	T80_13
-	CMP	AX,5
-	JE	T80_13
 T80_12:	JMP	T80_03
 T80_13:	POP	BX
 	POP	DX
@@ -2615,11 +2652,11 @@ T80_13:	POP	BX
 	PUSHF
 	CALL	ResWin
 	CALL	Window
-	MOV	SI,OFFSET ViewFil	; Save main extension file
+	MOV	SI,OFFSET SourceFile	; Save main extension file
 	LODSW
 	CMP	AH,':'
 	JE	T80_14
-	MOV	AL,DS:DosPth[0]
+	MOV	AL,DS:DosPath[0]
 	DEC	SI
 	DEC	SI
 T80_14:	MOV	DI,OFFSET TmpBuf
@@ -2637,7 +2674,7 @@ T80_14:	MOV	DI,OFFSET TmpBuf
 	JC	T80_17
 	XCHG	DI,SI
 	DEC	DI
-	MOV	CX,LenPath+13
+	MOV	CX,LenPath0+13
 	CMP	BYTE PTR DS:[SI],'\'
 	JE	T80_15
 	PUSH	CX
@@ -2687,4 +2724,5 @@ T80_16:	MOV	DS,DS:ViewSeg
 T80_17:	POPF
 	RET
 T80_00	ENDP
+|
 
