@@ -1,0 +1,8 @@
+# Preserve original archive bytes, including DOS line endings.
+* -text
+# Check whitespace in mirror documentation only.
+*.ASM -whitespace
+*.INC -whitespace
+*.BAT -whitespace
+*.EXT -whitespace
+LICENSE.TXT -whitespace
